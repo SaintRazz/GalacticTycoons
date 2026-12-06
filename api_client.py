@@ -4,7 +4,9 @@ import requests
 
 API_URL = "https://api.g2.galactictycoons.com/public/exchange/mat-prices"
 GAME_DATA_URL = "https://api.g2.galactictycoons.com/gamedata.json"
+COMPANY_API_URL = "https://api.g2.galactictycoons.com/public/company"
 REQUEST_TIMEOUT_SECONDS = 15
+SUPPLY_MATERIAL_IDS = (12, 16, 17, 44, 10, 130)
 
 
 class ApiClientError(Exception):
@@ -147,6 +149,545 @@ def get_commodity_price(
     }
 
 
+def get_base_supply_summary(api_key):
+    """Return theoretical daily supply rates across all company bases."""
+
+    bases = _get_json(
+        f"{COMPANY_API_URL}/bases",
+        api_key,
+    )
+    company = _get_json(
+        COMPANY_API_URL,
+        api_key,
+    )
+    game_data = _get_json(
+        GAME_DATA_URL,
+        api_key,
+    )
+
+    return _build_base_supply_summary(
+        bases,
+        company,
+        game_data,
+    )
+
+
+def _build_base_supply_summary(bases, company, game_data):
+    """Aggregate production orders and worker consumption per day."""
+
+    if (
+        not isinstance(bases, list)
+        or not isinstance(company, dict)
+        or not isinstance(game_data, dict)
+        or not isinstance(game_data.get("materials"), list)
+        or not isinstance(game_data.get("recipes"), list)
+        or not isinstance(game_data.get("buildings"), list)
+        or not isinstance(game_data.get("workers"), list)
+        or not isinstance(company.get("technologies"), list)
+    ):
+        raise ApiClientError(
+            "The Galactic Tycoons API returned unexpected base data."
+        )
+
+    if any(
+        not isinstance(item, dict)
+        for item in (
+            game_data["materials"]
+            + game_data["recipes"]
+            + game_data["buildings"]
+            + game_data["workers"]
+            + company["technologies"]
+        )
+    ):
+        raise ApiClientError(
+            "The Galactic Tycoons API returned unexpected base data."
+        )
+
+    galaxy_config = game_data.get("galaxyConfig")
+
+    if not isinstance(galaxy_config, dict):
+        raise ApiClientError(
+            "The Galactic Tycoons game data is missing production settings."
+        )
+
+    materials_by_id = {
+        material.get("id"): material
+        for material in game_data["materials"]
+    }
+    recipes_by_id = {
+        recipe.get("id"): recipe
+        for recipe in game_data["recipes"]
+    }
+    buildings_by_type = {
+        building.get("id"): building
+        for building in game_data["buildings"]
+    }
+    workers_by_type = {
+        worker.get("type"): worker
+        for worker in game_data["workers"]
+    }
+    technology_levels = {
+        technology.get("id"): technology.get("level", 0)
+        for technology in company["technologies"]
+    }
+
+    tech_bonus_per_level = galaxy_config.get("prodBonusPerTech")
+
+    if (
+        not isinstance(tech_bonus_per_level, (int, float))
+        or not math.isfinite(tech_bonus_per_level)
+    ):
+        raise ApiClientError(
+            "The Galactic Tycoons game data is missing production settings."
+        )
+
+    target_materials = []
+
+    for material_id in SUPPLY_MATERIAL_IDS:
+        material = materials_by_id.get(material_id)
+
+        if not material:
+            raise ApiClientError(
+                "The Galactic Tycoons game data is missing a workforce consumable."
+            )
+
+        target_materials.append({
+            "id": material_id,
+            "name": material.get("name", f"Material {material_id}"),
+        })
+
+    def empty_totals():
+        return {
+            material["id"]: {
+                "production": 0.0,
+                "production_consumption": 0.0,
+                "workforce_consumption": 0.0,
+            }
+            for material in target_materials
+        }
+
+    def format_material_totals(totals):
+        formatted = []
+
+        for material in target_materials:
+            rates = totals[material["id"]]
+            consumption = (
+                rates["production_consumption"]
+                + rates["workforce_consumption"]
+            )
+
+            formatted.append({
+                **material,
+                **rates,
+                "consumption": consumption,
+                "net": rates["production"] - consumption,
+            })
+
+        return formatted
+
+    company_totals = empty_totals()
+    base_summaries = []
+
+    for base in bases:
+        if not isinstance(base, dict):
+            raise ApiClientError(
+                "The Galactic Tycoons API returned unexpected base data."
+            )
+
+        base_totals = empty_totals()
+        workforce = base.get("workforce")
+
+        if not isinstance(workforce, dict):
+            raise ApiClientError(
+                "The Galactic Tycoons API returned unexpected workforce data."
+            )
+
+        consumption_materials = workforce.get("consumptionMaterials", [])
+
+        if not isinstance(consumption_materials, list):
+            raise ApiClientError(
+                "The Galactic Tycoons API returned unexpected workforce data."
+            )
+
+        for item in consumption_materials:
+            if not isinstance(item, dict):
+                raise ApiClientError(
+                    "The Galactic Tycoons API returned unexpected workforce data."
+                )
+
+            material_id = item.get("matId")
+
+            if material_id in base_totals:
+                rate = item.get("rate")
+
+                if (
+                    not isinstance(rate, (int, float))
+                    or not math.isfinite(rate)
+                    or rate < 0
+                ):
+                    raise ApiClientError(
+                        "The Galactic Tycoons API returned an invalid consumption rate."
+                    )
+
+                base_totals[material_id][
+                    "workforce_consumption"
+                ] += rate
+
+        consumable_status = {
+            item.get("matId"): item.get("isEating", False) is True
+            for item in consumption_materials
+        }
+
+        building_slots = base.get("buildingSlots", [])
+        production_orders = base.get("productionOrders", [])
+
+        if (
+            not isinstance(building_slots, list)
+            or not isinstance(production_orders, list)
+        ):
+            raise ApiClientError(
+                "The Galactic Tycoons API returned unexpected production data."
+            )
+
+        building_levels = {}
+        building_conditions = {}
+
+        for slot in building_slots:
+            if slot is None:
+                continue
+
+            if not isinstance(slot, dict):
+                raise ApiClientError(
+                    "The Galactic Tycoons API returned a building slot as "
+                    f"{type(slot).__name__}; expected an object."
+                )
+
+            building = slot.get("building")
+            if not isinstance(building, dict):
+                continue
+
+            building_type = building.get("type")
+            level = building.get("level", 0)
+            condition = building.get("cond", 1)
+
+            invalid_fields = []
+
+            if not isinstance(building_type, int):
+                invalid_fields.append("type")
+
+            if (
+                not isinstance(level, (int, float))
+                or not math.isfinite(level)
+                or level < 0
+            ):
+                invalid_fields.append("level")
+
+            if (
+                not isinstance(condition, (int, float))
+                or not math.isfinite(condition)
+                or condition < 0
+            ):
+                if isinstance(condition, (int, float)):
+                    invalid_fields.append(
+                        f"cond={condition!r} (expected >=0)"
+                    )
+                else:
+                    invalid_fields.append(
+                        f"cond type={type(condition).__name__} "
+                        "(expected nonnegative number)"
+                    )
+
+            if invalid_fields:
+                raise ApiClientError(
+                    "The Galactic Tycoons API returned invalid building "
+                    f"field(s): {', '.join(invalid_fields)}."
+                )
+
+            building_levels[building_type] = (
+                building_levels.get(building_type, 0) + level
+            )
+            building_conditions.setdefault(
+                building_type,
+                [],
+            ).append(min(condition + 0.2, 1))
+
+        orders_by_building = {}
+
+        for order in production_orders:
+            if not isinstance(order, dict):
+                raise ApiClientError(
+                    "The Galactic Tycoons API returned unexpected production data."
+                )
+
+            recipe = recipes_by_id.get(order.get("rId"))
+
+            if not recipe:
+                raise ApiClientError(
+                    "A production order references a recipe missing from game data."
+                )
+
+            building_type = recipe.get("producedIn")
+            orders_by_building.setdefault(
+                building_type,
+                [],
+            ).append(recipe)
+
+        worker_counts = workforce.get("workersCount", [])
+        worker_needs = workforce.get("workersNeeded", [])
+        worker_satisfaction = workforce.get("workersSatisfaction", [])
+
+        if not all(
+            isinstance(values, list)
+            for values in (
+                worker_counts,
+                worker_needs,
+                worker_satisfaction,
+            )
+        ):
+            raise ApiClientError(
+                "The Galactic Tycoons API returned unexpected workforce data."
+            )
+
+        for building_type, orders in orders_by_building.items():
+            total_level = building_levels.get(building_type, 0)
+            building_data = buildings_by_type.get(building_type)
+
+            if total_level <= 0 or not building_data:
+                continue
+
+            worker_requirements = building_data.get("workersNeeded") or []
+
+            if not isinstance(worker_requirements, list):
+                raise ApiClientError(
+                    "The Galactic Tycoons game data returned invalid building workforce data."
+                )
+
+            staffed_productivity = []
+            essential_fulfillment = []
+
+            for worker_type, required in enumerate(worker_requirements):
+                if (
+                    not isinstance(required, (int, float))
+                    or not math.isfinite(required)
+                    or required < 0
+                ):
+                    raise ApiClientError(
+                        "The Galactic Tycoons game data returned invalid building workforce data."
+                    )
+
+                if required <= 0:
+                    continue
+
+                try:
+                    count = worker_counts[worker_type]
+                    needed = worker_needs[worker_type]
+                    satisfaction = worker_satisfaction[worker_type]
+                except IndexError as error:
+                    raise ApiClientError(
+                        "The Galactic Tycoons API returned incomplete workforce data."
+                    ) from error
+
+                if (
+                    not isinstance(count, (int, float))
+                    or not isinstance(needed, (int, float))
+                    or not isinstance(satisfaction, (int, float))
+                    or not all(
+                        math.isfinite(value)
+                        for value in (count, needed, satisfaction)
+                    )
+                    or count < 0
+                    or needed < 0
+                    or not 0 <= satisfaction <= 1
+                ):
+                    raise ApiClientError(
+                        "The Galactic Tycoons API returned invalid workforce data."
+                    )
+
+                worker_fill = min(count / needed, 1) if needed > 0 else 0
+                staffed_productivity.append(
+                    satisfaction * worker_fill
+                )
+
+                if count > 0:
+                    worker_data = workers_by_type.get(worker_type + 1)
+
+                    if not isinstance(worker_data, dict):
+                        raise ApiClientError(
+                            "The Galactic Tycoons game data returned invalid worker information."
+                        )
+
+                    consumables = worker_data.get("consumables", [])
+
+                    if not isinstance(consumables, list):
+                        raise ApiClientError(
+                            "The Galactic Tycoons game data returned invalid worker information."
+                        )
+
+                    essential_items = [
+                        item
+                        for item in consumables
+                        if isinstance(item, dict)
+                        and item.get("essential") is True
+                    ]
+
+                    if essential_items:
+                        fulfilled = sum(
+                            consumable_status.get(
+                                item.get("matId"),
+                                False,
+                            )
+                            for item in essential_items
+                        )
+                        essential_fulfillment.append(
+                            fulfilled / len(essential_items)
+                        )
+
+            worker_productivity = (
+                sum(staffed_productivity) / len(staffed_productivity)
+                if staffed_productivity
+                else 0
+            )
+            condition_values = building_conditions.get(
+                building_type,
+                [],
+            )
+            condition_productivity = (
+                sum(condition_values) / len(condition_values)
+                if condition_values
+                else 1
+            )
+            specialization = building_data.get("specialization", 0)
+            research_level = technology_levels.get(specialization, 0)
+
+            if (
+                not isinstance(research_level, (int, float))
+                or not math.isfinite(research_level)
+                or research_level < 0
+            ):
+                raise ApiClientError(
+                    "The Galactic Tycoons API returned invalid company research data."
+                )
+
+            productivity = (
+                worker_productivity
+                * condition_productivity
+                * (
+                    1
+                    + research_level
+                    * tech_bonus_per_level
+                    / 100
+                    * (
+                        sum(essential_fulfillment)
+                        / len(essential_fulfillment)
+                        if essential_fulfillment
+                        else 1
+                    )
+                )
+            )
+
+            cycle_times = [
+                recipe.get("timeMinutes")
+                for recipe in orders
+            ]
+
+            if any(
+                not isinstance(duration, (int, float))
+                or not math.isfinite(duration)
+                or duration <= 0
+                for duration in cycle_times
+            ):
+                raise ApiClientError(
+                    "The Galactic Tycoons API returned invalid recipe timing data."
+                )
+
+            average_cycle_seconds = (
+                sum(cycle_times) / len(cycle_times) * 60
+            )
+            cycles_per_order_per_day = (
+                86400
+                / average_cycle_seconds
+                * total_level
+                * productivity
+                / len(orders)
+            )
+
+            for recipe in orders:
+                output = recipe.get("output", {})
+
+                if not isinstance(output, dict):
+                    raise ApiClientError(
+                        "The Galactic Tycoons API returned invalid recipe output data."
+                    )
+
+                output_id = output.get("id", output.get("i"))
+                output_amount = output.get(
+                    "a",
+                    output.get("am", 0),
+                )
+
+                if (
+                    not isinstance(output_amount, (int, float))
+                    or not math.isfinite(output_amount)
+                    or output_amount < 0
+                ):
+                    raise ApiClientError(
+                        "The Galactic Tycoons API returned invalid recipe output data."
+                    )
+
+                if output_id in base_totals:
+                    base_totals[output_id][
+                        "production"
+                    ] += output_amount * cycles_per_order_per_day
+
+                inputs = recipe.get("inputs", [])
+
+                if not isinstance(inputs, list):
+                    raise ApiClientError(
+                        "The Galactic Tycoons API returned invalid recipe inputs."
+                    )
+
+                for item in inputs:
+                    if not isinstance(item, dict):
+                        raise ApiClientError(
+                            "The Galactic Tycoons API returned invalid recipe inputs."
+                        )
+
+                    input_id = item.get("id", item.get("i"))
+                    input_amount = item.get(
+                        "a",
+                        item.get("am", 0),
+                    )
+
+                    if (
+                        not isinstance(input_amount, (int, float))
+                        or not math.isfinite(input_amount)
+                        or input_amount < 0
+                    ):
+                        raise ApiClientError(
+                            "The Galactic Tycoons API returned invalid recipe inputs."
+                        )
+
+                    if input_id in base_totals:
+                        base_totals[input_id][
+                            "production_consumption"
+                        ] += input_amount * cycles_per_order_per_day
+
+        for material_id, rates in base_totals.items():
+            for rate_name, rate in rates.items():
+                company_totals[material_id][rate_name] += rate
+
+        base_summaries.append({
+            "id": base.get("id"),
+            "name": base.get("name", f'Base {base.get("id", "")}'),
+            "materials": format_material_totals(base_totals),
+        })
+
+    return {
+        "materials": format_material_totals(company_totals),
+        "bases": base_summaries,
+    }
+
+
 def _get_json(url, api_key):
     """Perform an authenticated GET request and return parsed JSON."""
 
@@ -166,10 +707,16 @@ def _get_json(url, api_key):
 
     if not response.ok:
 
-        if response.status_code in (401, 403):
+        if response.status_code == 401:
             raise ApiClientError(
                 "The API key was rejected by Galactic Tycoons.",
-                502,
+                401,
+            )
+
+        if response.status_code == 403:
+            raise ApiClientError(
+                "This request requires a Limited-access Galactic Tycoons API key.",
+                403,
             )
 
         if response.status_code == 429:
