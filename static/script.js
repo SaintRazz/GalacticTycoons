@@ -42,7 +42,7 @@ baseTab.addEventListener("click", () => {
 
     pageTitle.textContent = "Base supply overview";
     pageIntro.textContent =
-        "Compare daily production and consumption across your bases.";
+        "Review maintenance resources needed for base operations and feedstock and outputs from current production queues.";
 });
 
 /*
@@ -704,7 +704,7 @@ function renderSupplySummary(summary) {
         ? summary.bases
         : [];
 
-    const baseMarkup = bases.length
+    const maintenanceBaseMarkup = bases.length
         ? bases.map(
             (base, index) => {
                 const materials = Array.isArray(base.materials)
@@ -732,24 +732,122 @@ function renderSupplySummary(summary) {
         ).join("")
         : `<p class="empty-summary">No bases were returned for this company.</p>`;
 
+    const productionBaseMarkup = bases.length
+        ? bases.map(
+            (base, index) => `
+                <details class="base-card"${index === 0 ? " open" : ""}>
+                    <summary>${escapeHtml(base.name)}</summary>
+                    ${renderProductionBreakdown(base.production)}
+                </details>
+            `
+        ).join("")
+        : `<p class="empty-summary">No bases were returned for this company.</p>`;
+
     return `
-        <section class="supply-summary" aria-labelledby="company-supply-title">
+        <section class="supply-summary" aria-labelledby="company-maintenance-title">
             <div class="summary-heading">
                 <div>
-                    <p class="eyebrow">Daily balance</p>
-                    <h2 id="company-supply-title">Company-wide supply</h2>
+                    <p class="eyebrow">Required for base operations</p>
+                    <h2 id="company-maintenance-title">Company-wide maintenance resources</h2>
                 </div>
                 <span class="rate-badge">Units per day</span>
             </div>
             ${renderSupplyTable(companyMaterials)}
         </section>
 
-        <section class="base-breakdown" aria-labelledby="base-breakdown-title">
-            <h2 id="base-breakdown-title">By base</h2>
+        <section class="base-breakdown" aria-labelledby="maintenance-base-title">
+            <h2 id="maintenance-base-title">Maintenance resources by base</h2>
             <p class="section-note">
-                Expand a base to see its production, consumption, net balance, stock level, 4-day target, and stockout estimate.
+                These materials are needed for each base to operate effectively.
             </p>
-            ${baseMarkup}
+            ${maintenanceBaseMarkup}
+        </section>
+
+        <section class="production-summary" aria-labelledby="production-title">
+            <h2 id="production-title">Production</h2>
+            <p class="section-note">
+                Maintenance resources are listed above and omitted from Feedstock; final maintenance resources produced
+                locally remain in Outputs. Feedstock lists materials consumed but not produced at that scope. Outputs lists
+                materials produced but not consumed there. Intermediate and warehouse-only materials are omitted.
+            </p>
+
+            <section class="production-scope" aria-labelledby="company-production-title">
+                <h3 id="company-production-title">Company-wide</h3>
+                ${renderProductionBreakdown(summary.production)}
+            </section>
+
+            <section class="production-scope" aria-labelledby="base-production-title">
+                <h3 id="base-production-title">By base</h3>
+                ${productionBaseMarkup}
+            </section>
+        </section>
+    `;
+}
+
+
+function renderProductionBreakdown(production) {
+    const feedstock = Array.isArray(production?.feedstock)
+        ? production.feedstock
+        : [];
+    const outputs = Array.isArray(production?.outputs)
+        ? production.outputs
+        : [];
+
+    return `
+        <div class="production-breakdown">
+            ${renderProductionCategory(
+                "Feedstock",
+                feedstock,
+                "Consumed per day",
+                true
+            )}
+            ${renderProductionCategory(
+                "Outputs",
+                outputs,
+                "Produced per day"
+            )}
+        </div>
+    `;
+}
+
+
+function renderProductionCategory(
+    title,
+    materials,
+    rateLabel,
+    includeStockout = false
+) {
+    const rows = materials.length
+        ? materials.map(
+            (material) => `
+                <tr>
+                    <th scope="row">${escapeHtml(material.name)}</th>
+                    <td>${formatQuantity(material.rate)}</td>
+                    ${
+                        includeStockout
+                            ? `<td>${formatTimeToStockout(material.stockout_days, material.stock_available)}</td>`
+                            : ""
+                    }
+                </tr>
+            `
+        ).join("")
+        : `<tr><td class="empty-production" colspan="${includeStockout ? 3 : 2}">None</td></tr>`;
+
+    return `
+        <section class="production-category" aria-label="${title}">
+            <h4>${title}</h4>
+            <div class="production-table-wrap">
+                <table class="production-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Material</th>
+                            <th scope="col">${rateLabel}</th>
+                            ${includeStockout ? `<th scope="col">Time to stockout</th>` : ""}
+                        </tr>
+                    </thead>
+                    <tbody>${rows}</tbody>
+                </table>
+            </div>
         </section>
     `;
 }
@@ -761,7 +859,7 @@ function renderSupplyTable(materials) {
             <table class="supply-table">
                 <thead>
                     <tr>
-                        <th scope="col">Consumable</th>
+                        <th scope="col">Maintenance resource</th>
                         <th scope="col">Production</th>
                         <th scope="col">Consumption</th>
                         <th scope="col">Net</th>
@@ -787,10 +885,15 @@ function renderSupplyTable(materials) {
                                     <td>${formatQuantity(material.production)}</td>
                                     <td>
                                         ${formatQuantity(material.consumption)}
-                                        <span class="rate-breakdown">
-                                            Workers ${formatQuantity(material.workforce_consumption)}
-                                            | Orders ${formatQuantity(material.production_consumption)}
-                                        </span>
+                                        ${
+                                            Number(material.workforce_consumption) > 0
+                                                ? `
+                                                    <span class="rate-breakdown">
+                                                        Workers ${formatQuantity(material.workforce_consumption)}
+                                                    </span>
+                                                `
+                                                : ""
+                                        }
                                     </td>
                                     <td class="${netClass}">
                                         ${net > 0 ? "+" : ""}${formatQuantity(net)}

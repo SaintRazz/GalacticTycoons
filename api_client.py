@@ -347,7 +347,12 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
             [],
         ).append(ship_warehouse)
 
-    def add_warehouse_stock(warehouse, totals, in_transit=False):
+    def add_warehouse_stock(
+        warehouse,
+        totals,
+        inventory,
+        in_transit=False,
+    ):
         stored_materials = warehouse.get("mats", [])
         if not isinstance(stored_materials, list):
             raise ApiClientError(
@@ -362,19 +367,107 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
 
             material_id = item.get("id")
             amount = item.get("am")
-            if material_id in totals:
-                if (
-                    not isinstance(amount, (int, float))
-                    or not math.isfinite(amount)
-                    or amount < 0
-                ):
-                    raise ApiClientError(
-                        "The Galactic Tycoons API returned invalid warehouse inventory."
-                    )
+            if (
+                not isinstance(material_id, int)
+                or isinstance(material_id, bool)
+                or not isinstance(amount, (int, float))
+                or not math.isfinite(amount)
+                or amount < 0
+            ):
+                raise ApiClientError(
+                    "The Galactic Tycoons API returned invalid warehouse inventory."
+                )
 
+            inventory_amounts = inventory.setdefault(
+                material_id,
+                {
+                    "stock": 0.0,
+                    "in_transit_stock": 0.0,
+                },
+            )
+            inventory_amounts["stock"] += amount
+            if in_transit:
+                inventory_amounts["in_transit_stock"] += amount
+
+            if material_id in totals:
                 totals[material_id]["stock"] += amount
                 if in_transit:
                     totals[material_id]["in_transit_stock"] += amount
+
+    def add_production_rate(totals, material_id, rate_type, rate):
+        material_rates = totals.setdefault(
+            material_id,
+            {
+                "output": 0.0,
+                "feedstock": 0.0,
+            },
+        )
+        material_rates[rate_type] += rate
+
+    def format_production_totals(
+        totals,
+        inventory,
+        inventory_available,
+        workforce_rates,
+        rate_events,
+    ):
+        feedstock = []
+        outputs = []
+
+        for material_id, rates in totals.items():
+            material = materials_by_id.get(material_id, {})
+            name = material.get("name", f"Material {material_id}")
+
+            if (
+                material_id not in SUPPLY_MATERIAL_IDS
+                and rates["feedstock"] > 0
+                and rates["output"] == 0
+            ):
+                inventory_amounts = inventory.get(
+                    material_id,
+                    {
+                        "stock": 0.0,
+                        "in_transit_stock": 0.0,
+                    },
+                )
+                net_rate = (
+                    rates["output"]
+                    - rates["feedstock"]
+                    - workforce_rates.get(material_id, 0)
+                )
+                feedstock.append({
+                    "id": material_id,
+                    "name": name,
+                    "rate": rates["feedstock"],
+                    "stock_available": inventory_available,
+                    "stock": inventory_amounts["stock"],
+                    "in_transit_stock": (
+                        inventory_amounts["in_transit_stock"]
+                    ),
+                    "stockout_days": (
+                        estimate_stockout_days(
+                            inventory_amounts["stock"],
+                            net_rate,
+                            rate_events.get(material_id, {}),
+                        )
+                        if inventory_available
+                        else None
+                    ),
+                })
+            elif rates["output"] > 0 and rates["feedstock"] == 0:
+                outputs.append({
+                    "id": material_id,
+                    "name": name,
+                    "rate": rates["output"],
+                })
+
+        def sort_by_name(item):
+            return item["name"].casefold()
+
+        return {
+            "feedstock": sorted(feedstock, key=sort_by_name),
+            "outputs": sorted(outputs, key=sort_by_name),
+        }
 
     def estimate_stockout_days(stock, net_rate, rate_events):
         current_day = 0.0
@@ -439,6 +532,10 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
 
     company_totals = empty_totals()
     company_rate_events = {}
+    company_inventory = {}
+    company_inventory_available = True
+    company_workforce_rates = {}
+    company_production_totals = {}
     base_summaries = []
 
     for base in bases:
@@ -449,6 +546,10 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
 
         base_totals = empty_totals()
         base_rate_events = {}
+        base_inventory = {}
+        base_inventory_available = True
+        base_workforce_rates = {}
+        base_production_totals = {}
         workforce = base.get("workforce")
 
         if not isinstance(workforce, dict):
@@ -470,19 +571,22 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
                 )
 
             material_id = item.get("matId")
+            rate = item.get("rate")
+            if (
+                not isinstance(rate, (int, float))
+                or not math.isfinite(rate)
+                or rate < 0
+            ):
+                raise ApiClientError(
+                    "The Galactic Tycoons API returned an invalid consumption rate."
+                )
+
+            base_workforce_rates[material_id] = (
+                base_workforce_rates.get(material_id, 0)
+                + rate
+            )
 
             if material_id in base_totals:
-                rate = item.get("rate")
-
-                if (
-                    not isinstance(rate, (int, float))
-                    or not math.isfinite(rate)
-                    or rate < 0
-                ):
-                    raise ApiClientError(
-                        "The Galactic Tycoons API returned an invalid consumption rate."
-                    )
-
                 base_totals[material_id][
                     "workforce_consumption"
                 ] += rate
@@ -505,6 +609,7 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
 
         warehouse = base.get("warehouse")
         if warehouse is None:
+            base_inventory_available = False
             for rates in base_totals.values():
                 rates["stock_available"] = False
         else:
@@ -513,7 +618,11 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
                     "The Galactic Tycoons API returned unexpected warehouse data."
                 )
 
-            add_warehouse_stock(warehouse, base_totals)
+            add_warehouse_stock(
+                warehouse,
+                base_totals,
+                base_inventory,
+            )
 
         for ship_warehouse in transit_warehouses_by_planet.get(
             base.get("planetId"),
@@ -522,6 +631,7 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
             add_warehouse_stock(
                 ship_warehouse,
                 base_totals,
+                base_inventory,
                 in_transit=True,
             )
 
@@ -821,8 +931,15 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
                     )
 
                 order_rate_changes = {}
+                output_rate = output_amount * cycles_per_order_per_day
+                order_rate_changes[output_id] = output_rate
+                add_production_rate(
+                    base_production_totals,
+                    output_id,
+                    "output",
+                    output_rate,
+                )
                 if output_id in base_totals:
-                    output_rate = output_amount * cycles_per_order_per_day
                     base_totals[output_id][
                         "production"
                     ] += output_rate
@@ -856,15 +973,23 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
                             "The Galactic Tycoons API returned invalid recipe inputs."
                         )
 
+                    input_rate = input_amount * cycles_per_order_per_day
+                    order_rate_changes[input_id] = (
+                        order_rate_changes.get(input_id, 0)
+                        - input_rate
+                    )
+
                     if input_id in base_totals:
-                        input_rate = input_amount * cycles_per_order_per_day
                         base_totals[input_id][
                             "production_consumption"
                         ] += input_rate
-                        order_rate_changes[input_id] = (
-                            order_rate_changes.get(input_id, 0)
-                            - input_rate
-                        )
+
+                    add_production_rate(
+                        base_production_totals,
+                        input_id,
+                        "feedstock",
+                        input_rate,
+                    )
 
                 if queued_amount != 65535 and cycles_per_order_per_day > 0:
                     completion_day = (
@@ -904,9 +1029,49 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
                     + rate_change
                 )
 
+        if not base_inventory_available:
+            company_inventory_available = False
+
+        for material_id, amounts in base_inventory.items():
+            company_amounts = company_inventory.setdefault(
+                material_id,
+                {
+                    "stock": 0.0,
+                    "in_transit_stock": 0.0,
+                },
+            )
+            company_amounts["stock"] += amounts["stock"]
+            company_amounts["in_transit_stock"] += (
+                amounts["in_transit_stock"]
+            )
+
+        for material_id, rate in base_workforce_rates.items():
+            company_workforce_rates[material_id] = (
+                company_workforce_rates.get(material_id, 0)
+                + rate
+            )
+
+        for material_id, rates in base_production_totals.items():
+            company_rates = company_production_totals.setdefault(
+                material_id,
+                {
+                    "output": 0.0,
+                    "feedstock": 0.0,
+                },
+            )
+            company_rates["output"] += rates["output"]
+            company_rates["feedstock"] += rates["feedstock"]
+
         base_summaries.append({
             "id": base.get("id"),
             "name": base.get("name", f'Base {base.get("id", "")}'),
+            "production": format_production_totals(
+                base_production_totals,
+                base_inventory,
+                base_inventory_available,
+                base_workforce_rates,
+                base_rate_events,
+            ),
             "materials": format_material_totals(
                 base_totals,
                 base_rate_events,
@@ -916,6 +1081,13 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
     return {
         "materials": format_material_totals(
             company_totals,
+            company_rate_events,
+        ),
+        "production": format_production_totals(
+            company_production_totals,
+            company_inventory,
+            company_inventory_available,
+            company_workforce_rates,
             company_rate_events,
         ),
         "bases": base_summaries,

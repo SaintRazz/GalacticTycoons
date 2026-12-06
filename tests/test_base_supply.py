@@ -309,6 +309,104 @@ class BaseSupplySummaryTests(unittest.TestCase):
         self.assertEqual(company_water["stock"], 39)
         self.assertEqual(company_water["in_transit_stock"], 27)
 
+    def test_production_display_omits_maintenance_feedstock_and_intermediates(self):
+        self.game_data["materials"].extend([
+            {"id": 1, "name": "Iron Ore"},
+            {"id": 2, "name": "Iron Bar"},
+            {"id": 35, "name": "Steel"},
+        ])
+        self.game_data["recipes"].append({
+            "id": 2,
+            "producedIn": 7,
+            "timeMinutes": 60,
+            "output": {"id": 130, "a": 1},
+            "inputs": [{"id": 12, "a": 1}],
+        })
+        self.game_data["recipes"].extend([
+            {
+                "id": 3,
+                "producedIn": 7,
+                "timeMinutes": 60,
+                "output": {"id": 2, "a": 1},
+                "inputs": [{"id": 1, "a": 1}],
+            },
+            {
+                "id": 4,
+                "producedIn": 7,
+                "timeMinutes": 60,
+                "output": {"id": 35, "a": 1},
+                "inputs": [{"id": 2, "a": 1}],
+            },
+        ])
+        self.bases[0]["productionOrders"].extend([
+            {"rId": 2},
+            {"rId": 3},
+            {"rId": 4},
+        ])
+        self.bases[0]["planetId"] = 1001
+        self.bases[0]["warehouse"] = {
+            "mats": [
+                {"id": 10, "am": 50},
+                {"id": 1, "am": 13},
+            ],
+        }
+        self.bases[1]["warehouse"] = {"mats": []}
+        self.company["ships"] = [
+            {
+                "warehouseId": 501,
+                "flight": {"destPId": 1001, "type": 1},
+            },
+        ]
+        ship_warehouses = [
+            {
+                "id": 501,
+                "type": 2,
+                "mats": [{"id": 1, "am": 13}],
+            },
+        ]
+
+        result = _build_base_supply_summary(
+            self.bases,
+            self.company,
+            self.game_data,
+            ship_warehouses,
+        )
+
+        north_production = result["bases"][0]["production"]
+        company_production = result["production"]
+
+        self.assertEqual(
+            [item["name"] for item in north_production["feedstock"]],
+            ["Iron Ore"],
+        )
+        self.assertEqual(
+            [item["name"] for item in north_production["outputs"]],
+            ["Pie", "Steel"],
+        )
+        self.assertEqual(
+            north_production,
+            company_production,
+        )
+        self.assertAlmostEqual(
+            north_production["feedstock"][0]["rate"],
+            13.2,
+        )
+        output_rates = {
+            item["name"]: item["rate"]
+            for item in north_production["outputs"]
+        }
+        self.assertAlmostEqual(output_rates["Pie"], 13.2)
+        self.assertAlmostEqual(output_rates["Steel"], 13.2)
+        self.assertEqual(north_production["feedstock"][0]["stock"], 26)
+        self.assertEqual(
+            north_production["feedstock"][0]["in_transit_stock"],
+            13,
+        )
+        self.assertAlmostEqual(
+            north_production["feedstock"][0]["stockout_days"],
+            26 / 13.2,
+        )
+
     def test_base_supply_route_requires_a_json_object_and_api_key(self):
         client = app.test_client()
 
