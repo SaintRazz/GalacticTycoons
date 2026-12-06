@@ -4,6 +4,7 @@ from api_client import (
     ApiClientError,
     CommodityNotFoundError,
     RecipeChoiceRequired,
+    get_base_supply_summary,
     get_commodity_price,
 )
 
@@ -100,6 +101,36 @@ def price_lookup():
     return jsonify({
         "status": "complete",
         "result": result,
+    })
+
+
+@app.post("/api/base-supply")
+def base_supply_lookup():
+    payload = request.get_json(silent=True) or {}
+
+    if not isinstance(payload, dict):
+        return jsonify({
+            "error": "The request body must be a JSON object."
+        }), 400
+
+    api_key = str(payload.get("api_key", "")).strip()
+
+    if not api_key:
+        return jsonify({
+            "error": "Enter your Limited-access Galactic Tycoons API key."
+        }), 400
+
+    try:
+        summary = get_base_supply_summary(api_key)
+
+    except ApiClientError as error:
+        return jsonify({
+            "error": str(error)
+        }), error.status_code
+
+    return jsonify({
+        "status": "complete",
+        "summary": summary,
     })
 
 

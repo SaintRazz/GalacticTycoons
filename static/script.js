@@ -1,6 +1,43 @@
 const form = document.querySelector("#price-form");
 const output = document.querySelector("#output");
 const submitButton = document.querySelector("#submit-button");
+const baseForm = document.querySelector("#base-form");
+const supplyOutput = document.querySelector("#supply-output");
+const baseSubmitButton = document.querySelector("#base-submit-button");
+const pageTitle = document.querySelector("#page-title");
+const pageIntro = document.querySelector("#page-intro");
+const marketTab = document.querySelector("#market-tab");
+const baseTab = document.querySelector("#base-tab");
+const marketPanel = document.querySelector("#market-panel");
+const basePanel = document.querySelector("#base-panel");
+
+marketTab.addEventListener("click", () => {
+    marketTab.classList.add("active");
+    marketTab.setAttribute("aria-pressed", "true");
+    marketPanel.hidden = false;
+
+    baseTab.classList.remove("active");
+    baseTab.setAttribute("aria-pressed", "false");
+    basePanel.hidden = true;
+
+    pageTitle.textContent = "Market price lookup";
+    pageIntro.textContent =
+        "Check the live exchange price for a material or product.";
+});
+
+baseTab.addEventListener("click", () => {
+    baseTab.classList.add("active");
+    baseTab.setAttribute("aria-pressed", "true");
+    basePanel.hidden = false;
+
+    marketTab.classList.remove("active");
+    marketTab.setAttribute("aria-pressed", "false");
+    marketPanel.hidden = true;
+
+    pageTitle.textContent = "Base supply overview";
+    pageIntro.textContent =
+        "Compare daily production and consumption across your bases.";
+});
 
 /*
  * Holds the current query while the manufacturing analysis is in progress.
@@ -55,6 +92,55 @@ form.addEventListener("submit", async (event) => {
     document.querySelector("#api-key").value = "";
 
     await continueAnalysis();
+});
+
+
+baseForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    let apiKey = document.querySelector("#base-api-key").value.trim();
+    supplyOutput.hidden = false;
+    supplyOutput.className = "output";
+    supplyOutput.textContent = "Loading base production and consumption...";
+    baseSubmitButton.disabled = true;
+    document.querySelector("#base-api-key").value = "";
+
+    try {
+        const response = await fetch("/api/base-supply", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                api_key: apiKey,
+            }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.error || "The base supply lookup failed."
+            );
+        }
+
+        if (data.status !== "complete" || !data.summary) {
+            throw new Error(
+                "The server returned an unexpected response."
+            );
+        }
+
+        supplyOutput.innerHTML =
+            renderSupplySummary(data.summary);
+
+    } catch (error) {
+        supplyOutput.className = "output error";
+        supplyOutput.textContent = error.message;
+
+    } finally {
+        apiKey = "";
+        baseSubmitButton.disabled = false;
+    }
 });
 
 
@@ -517,6 +603,114 @@ function renderResult(data) {
 
             ${facilitiesMarkup}
 
+        </div>
+    `;
+}
+
+
+function renderSupplySummary(summary) {
+    const companyMaterials = Array.isArray(summary.materials)
+        ? summary.materials
+        : [];
+    const bases = Array.isArray(summary.bases)
+        ? summary.bases
+        : [];
+
+    const baseMarkup = bases.length
+        ? bases.map(
+            (base, index) => {
+                const materials = Array.isArray(base.materials)
+                    ? base.materials
+                    : [];
+                const surplusCount = materials.filter(
+                    (material) => Number(material.net || 0) > 0
+                ).length;
+                const deficitCount = materials.filter(
+                    (material) => Number(material.net || 0) < 0
+                ).length;
+
+                return `
+                    <details class="base-card"${index === 0 ? " open" : ""}>
+                        <summary>
+                            <span>${escapeHtml(base.name)}</span>
+                            <span class="base-status">
+                                ${surplusCount} surplus | ${deficitCount} deficit
+                            </span>
+                        </summary>
+                        ${renderSupplyTable(materials)}
+                    </details>
+                `;
+            }
+        ).join("")
+        : `<p class="empty-summary">No bases were returned for this company.</p>`;
+
+    return `
+        <section class="supply-summary" aria-labelledby="company-supply-title">
+            <div class="summary-heading">
+                <div>
+                    <p class="eyebrow">Daily balance</p>
+                    <h2 id="company-supply-title">Company-wide supply</h2>
+                </div>
+                <span class="rate-badge">Units per day</span>
+            </div>
+            ${renderSupplyTable(companyMaterials)}
+        </section>
+
+        <section class="base-breakdown" aria-labelledby="base-breakdown-title">
+            <h2 id="base-breakdown-title">By base</h2>
+            <p class="section-note">
+                Expand a base to see its production, consumption, and net balance.
+            </p>
+            ${baseMarkup}
+        </section>
+    `;
+}
+
+
+function renderSupplyTable(materials) {
+    return `
+        <div class="supply-table-wrap">
+            <table class="supply-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Consumable</th>
+                        <th scope="col">Production</th>
+                        <th scope="col">Consumption</th>
+                        <th scope="col">Net</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${materials.map(
+                        (material) => {
+                            const net = Number(material.net || 0);
+                            const netClass = net > 0
+                                ? "net-positive"
+                                : net < 0
+                                    ? "net-negative"
+                                    : "net-neutral";
+
+                            return `
+                                <tr>
+                                    <th scope="row">
+                                        ${escapeHtml(material.name)}
+                                    </th>
+                                    <td>${formatQuantity(material.production)}</td>
+                                    <td>
+                                        ${formatQuantity(material.consumption)}
+                                        <span class="rate-breakdown">
+                                            Workers ${formatQuantity(material.workforce_consumption)}
+                                            | Orders ${formatQuantity(material.production_consumption)}
+                                        </span>
+                                    </td>
+                                    <td class="${netClass}">
+                                        ${net > 0 ? "+" : ""}${formatQuantity(net)}
+                                    </td>
+                                </tr>
+                            `;
+                        }
+                    ).join("")}
+                </tbody>
+            </table>
         </div>
     `;
 }

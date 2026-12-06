@@ -22,7 +22,7 @@ body {
 }
 
 .container {
-    width: min(100% - 2rem, 640px);
+    width: min(100% - 2rem, 960px);
     margin: 0 auto;
     padding: 8vh 0;
 }
@@ -53,6 +53,44 @@ h1 {
     margin: 1rem 0 2rem;
     color: var(--muted);
     font-size: 1.05rem;
+}
+
+.tool-tabs {
+    display: flex;
+    gap: 0.4rem;
+    margin: 2rem 0 1.5rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.tool-tab {
+    margin: 0;
+    padding: 0.7rem 0.9rem;
+    border-radius: 3px 3px 0 0;
+    background: transparent;
+    color: var(--muted);
+}
+
+.tool-tab:hover,
+.tool-tab:focus-visible {
+    background: rgba(11, 118, 110, 0.08);
+    color: var(--accent-dark);
+}
+
+.tool-tab.active {
+    margin-bottom: -1px;
+    border-bottom: 2px solid var(--accent);
+    background: transparent;
+    color: var(--accent-dark);
+}
+
+.tool-panel h2 {
+    margin: 0 0 1rem;
+    font-size: 1.65rem;
+    font-weight: 500;
+}
+
+.panel-intro {
+    margin-bottom: 1.25rem;
 }
 
 form {
@@ -105,6 +143,10 @@ button:disabled {
     margin: 1.25rem 0 0;
     color: var(--muted);
     font: 0.78rem/1.45 Arial, sans-serif;
+}
+
+.disclosure a {
+    color: var(--accent-dark);
 }
 
 .output {
@@ -202,4 +244,160 @@ button:disabled {
 .error {
     color: var(--error);
     font: 700 0.95rem/1.4 Arial, sans-serif;
+}
+
+.supply-summary {
+    padding: 1.2rem;
+    border: 1px solid var(--line);
+    background: #fff;
+}
+
+.summary-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.8rem;
+}
+
+.summary-heading .eyebrow {
+    margin-bottom: 0.3rem;
+}
+
+.summary-heading h2 {
+    margin: 0;
+}
+
+.rate-badge {
+    padding: 0.35rem 0.6rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--muted);
+    font: 700 0.72rem Arial, sans-serif;
+}
+
+.supply-table-wrap {
+    overflow-x: auto;
+}
+
+.supply-table {
+    width: 100%;
+    min-width: 540px;
+    border-collapse: collapse;
+    font: 0.88rem/1.4 Arial, sans-serif;
+    text-align: right;
+}
+
+.supply-table th,
+.supply-table td {
+    padding: 0.75rem 0.65rem;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+}
+
+.supply-table thead th {
+    color: var(--muted);
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.supply-table th:first-child,
+.supply-table tbody th {
+    text-align: left;
+}
+
+.supply-table tbody th {
+    font-weight: 700;
+}
+
+.rate-breakdown {
+    display: block;
+    margin-top: 0.2rem;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 400;
+    white-space: nowrap;
+}
+
+.net-positive {
+    color: var(--accent-dark);
+    font-weight: 700;
+}
+
+.net-negative {
+    color: var(--error);
+    font-weight: 700;
+}
+
+.net-neutral {
+    color: var(--muted);
+    font-weight: 700;
+}
+
+.base-breakdown {
+    margin-top: 2rem;
+}
+
+.base-breakdown h2 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 500;
+}
+
+.section-note,
+.empty-summary {
+    margin: 0.45rem 0 1rem;
+    color: var(--muted);
+    font: 0.85rem/1.45 Arial, sans-serif;
+}
+
+.base-card {
+    margin: 0.6rem 0;
+    border: 1px solid var(--line);
+    background: rgba(248, 250, 249, 0.7);
+}
+
+.base-card summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.85rem 1rem;
+    cursor: pointer;
+    font: 700 0.9rem Arial, sans-serif;
+    list-style-position: inside;
+}
+
+.base-card summary:focus-visible {
+    outline: 2px solid rgba(11, 118, 110, 0.35);
+    outline-offset: -2px;
+}
+
+.base-status {
+    color: var(--muted);
+    font-size: 0.78rem;
+    white-space: nowrap;
+}
+
+.base-card .supply-table-wrap {
+    padding: 0 0.5rem 0.5rem;
+}
+
+@media (max-width: 520px) {
+    .tool-tab {
+        flex: 1;
+        padding-inline: 0.5rem;
+        font-size: 0.8rem;
+    }
+
+    .supply-summary {
+        padding: 0.75rem;
+    }
+
+    .base-card summary {
+        align-items: flex-start;
+        padding: 0.75rem;
+    }
 }

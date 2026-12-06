@@ -3,32 +3,88 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Galactic Tycoons Market Lookup</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='2') }}">
-    <script src="{{ url_for('static', filename='script.js', v='2') }}" defer></script>
+    <title>Galactic Tycoons | Market and Base Supply</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='3') }}">
+    <script src="{{ url_for('static', filename='script.js', v='3') }}" defer></script>
 </head>
 <body>
     <main class="container">
         <section class="panel" aria-labelledby="page-title">
             <p class="eyebrow">Galactic Tycoons</p>
             <h1 id="page-title">Market price lookup</h1>
-            <p class="intro">Check the live exchange price for a material or product.</p>
+            <p class="intro" id="page-intro">Check the live exchange price for a material or product.</p>
 
-            <form id="price-form">
-                <label for="commodity">Commodity or Product</label>
-                <input id="commodity" name="commodity" type="text" placeholder="Iron" autocomplete="off" required>
+            <nav class="tool-tabs" aria-label="App options">
+                <button
+                    type="button"
+                    id="market-tab"
+                    class="tool-tab active"
+                    aria-controls="market-panel"
+                    aria-pressed="true"
+                >
+                    Market lookup
+                </button>
+                <button
+                    type="button"
+                    id="base-tab"
+                    class="tool-tab"
+                    aria-controls="base-panel"
+                    aria-pressed="false"
+                >
+                    Base supply
+                </button>
+            </nav>
 
-                <label for="quantity">Quantity Desired</label>
-                <input id="quantity" name="quantity" type="number" min="1" step="1" value="1" required>
+            <section id="market-panel" class="tool-panel" aria-labelledby="market-heading">
+                <h2 id="market-heading">Market price lookup</h2>
+                <form id="price-form">
+                    <label for="commodity">Commodity or Product</label>
+                    <input id="commodity" name="commodity" type="text" placeholder="Iron" autocomplete="off" required>
 
-                <label for="api-key">API Key</label>
-                <input id="api-key" name="api-key" type="password" placeholder="Your company API key" autocomplete="off" required>
+                    <label for="quantity">Quantity Desired</label>
+                    <input id="quantity" name="quantity" type="number" min="1" step="1" value="1" required>
 
-                <button type="submit" id="submit-button">Get Price</button>
-            </form>
+                    <label for="api-key">Company API Key</label>
+                    <input id="api-key" name="api-key" type="password" placeholder="Your company API key" autocomplete="off" required>
 
-            <p class="disclosure">Your API key is sent only to this local app for this request. It is not saved or shared.</p>
-            <div id="output" class="output" aria-live="polite" hidden></div>
+                    <button type="submit" id="submit-button">Get Price</button>
+                </form>
+
+                <p class="disclosure">
+                    Your key and returned data are held in memory only for this request; this app does not store them.
+                    The key is sent to the Galactic Tycoons API for this lookup and is not shared elsewhere.
+                    <a href="https://galactictycoons.com" target="_blank" rel="noopener noreferrer">Galactic Tycoons</a>
+                    is not affiliated with this unofficial community tool.
+                </p>
+                <div id="output" class="output" aria-live="polite" hidden></div>
+            </section>
+
+            <section id="base-panel" class="tool-panel" aria-labelledby="base-heading" hidden>
+                <h2 id="base-heading">Base supply overview</h2>
+                <p class="intro panel-intro">
+                    Compare theoretical daily production with worker and production-input consumption
+                    across your bases.
+                </p>
+
+                <form id="base-form">
+                    <label for="base-api-key">Limited-access Company API Key</label>
+                    <input id="base-api-key" name="api-key" type="password" placeholder="Your Limited-access company API key" autocomplete="off" required>
+
+                    <button type="submit" id="base-submit-button">Analyze Base Supply</button>
+                </form>
+
+                <p class="disclosure">
+                    Your key and returned base data are held in memory only for this request; this app does not store them.
+                    The key is sent to the Galactic Tycoons API only to build this summary. A Limited-access API key is required.
+                    Production is estimated from current orders, building level and condition, workforce staffing and
+                    satisfaction, essential-supply coverage, and specialization research. It does not account for stock shortages,
+                    specialist/guild/perk bonuses, or applicable planet modifiers.
+                    <a href="https://wiki.galactictycoons.com/api/overview" target="_blank" rel="noopener noreferrer">API key guide</a>.
+                    <a href="https://galactictycoons.com" target="_blank" rel="noopener noreferrer">Galactic Tycoons</a>
+                    is not affiliated with this unofficial community tool.
+                </p>
+                <div id="supply-output" class="output" aria-live="polite" hidden></div>
+            </section>
         </section>
     </main>
 </body>
