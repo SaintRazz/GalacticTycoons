@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Galactic Tycoons | Market and Base Supply</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='3') }}">
-    <script src="{{ url_for('static', filename='script.js', v='3') }}" defer></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='4') }}">
+    <script src="{{ url_for('static', filename='script.js', v='4') }}" defer></script>
 </head>
 <body>
     <main class="container">
@@ -35,6 +35,11 @@
                 </button>
             </nav>
 
+            <p id="session-key-status" class="session-key-status" aria-live="polite" hidden>
+                API key saved in memory for this page session.
+                <button type="button" id="change-api-key-button">Change API key</button>
+            </p>
+
             <section id="market-panel" class="tool-panel" aria-labelledby="market-heading">
                 <h2 id="market-heading">Market price lookup</h2>
                 <form id="price-form">
@@ -44,18 +49,22 @@
                     <label for="quantity">Quantity Desired</label>
                     <input id="quantity" name="quantity" type="number" min="1" step="1" value="1" required>
 
-                    <label for="api-key">Company API Key</label>
-                    <input id="api-key" name="api-key" type="password" placeholder="Your company API key" autocomplete="off" required>
+                    <div class="api-key-entry" id="market-key-entry">
+                        <label for="api-key">Company API Key (enter once per session)</label>
+                        <input id="api-key" name="api-key" type="password" placeholder="Your company API key" autocomplete="off">
+                    </div>
 
                     <button type="submit" id="submit-button">Get Price</button>
                 </form>
 
                 <p class="disclosure">
-                    Your key and returned data are held in memory only for this request; this app does not store them.
+                    Your key is held in page memory until you close or reload this page; it is not saved to disk.
+                    Returned data is used only to display these results.
                     The key is sent to the Galactic Tycoons API for this lookup and is not shared elsewhere.
                     <a href="https://galactictycoons.com" target="_blank" rel="noopener noreferrer">Galactic Tycoons</a>
                     is not affiliated with this unofficial community tool.
                 </p>
+                <button type="button" id="refresh-price-button" hidden>Refresh results</button>
                 <div id="output" class="output" aria-live="polite" hidden></div>
             </section>
 
@@ -67,22 +76,29 @@
                 </p>
 
                 <form id="base-form">
-                    <label for="base-api-key">Limited-access Company API Key</label>
-                    <input id="base-api-key" name="api-key" type="password" placeholder="Your Limited-access company API key" autocomplete="off" required>
+                    <div class="api-key-entry" id="base-key-entry">
+                        <label for="base-api-key">Limited-access Company API Key (enter once per session)</label>
+                        <input id="base-api-key" name="api-key" type="password" placeholder="Your Limited-access company API key" autocomplete="off">
+                    </div>
 
                     <button type="submit" id="base-submit-button">Analyze Base Supply</button>
                 </form>
 
                 <p class="disclosure">
-                    Your key and returned base data are held in memory only for this request; this app does not store them.
+                    Your key is held in page memory until you close or reload this page; it is not saved to disk.
                     The key is sent to the Galactic Tycoons API only to build this summary. A Limited-access API key is required.
                     Production is estimated from current orders, building level and condition, workforce staffing and
-                    satisfaction, essential-supply coverage, and specialization research. It does not account for stock shortages,
-                    specialist/guild/perk bonuses, or applicable planet modifiers.
+                    satisfaction, essential-supply coverage, and specialization research. Its production-rate estimate does not
+                    account for stock shortages, specialist/guild/perk bonuses, or applicable planet modifiers. Inventory includes
+                    cargo aboard ships en route to each base. Time to stockout
+                    uses current and inbound stock
+                    and current production queues, including finite order amounts, with current throughput and consumption
+                    assumed to continue. The 4-day stock target is four times current daily consumption.
                     <a href="https://wiki.galactictycoons.com/api/overview" target="_blank" rel="noopener noreferrer">API key guide</a>.
                     <a href="https://galactictycoons.com" target="_blank" rel="noopener noreferrer">Galactic Tycoons</a>
                     is not affiliated with this unofficial community tool.
                 </p>
+                <button type="button" id="refresh-supply-button" hidden>Refresh results</button>
                 <div id="supply-output" class="output" aria-live="polite" hidden></div>
             </section>
         </section>

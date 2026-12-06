@@ -149,6 +149,26 @@ button:disabled {
     color: var(--accent-dark);
 }
 
+.session-key-status {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    color: var(--muted);
+    font: 0.82rem/1.4 Arial, sans-serif;
+}
+
+.session-key-status:not([hidden]) {
+    display: flex;
+}
+
+.session-key-status button,
+#refresh-price-button,
+#refresh-supply-button {
+    margin: 0;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.78rem;
+}
+
 .output {
     margin-top: 2rem;
     padding-top: 1.5rem;
@@ -283,7 +303,7 @@ button:disabled {
 
 .supply-table {
     width: 100%;
-    min-width: 540px;
+    min-width: 840px;
     border-collapse: collapse;
     font: 0.88rem/1.4 Arial, sans-serif;
     text-align: right;
@@ -319,6 +339,17 @@ button:disabled {
     font-size: 0.72rem;
     font-weight: 400;
     white-space: nowrap;
+}
+
+.stock-target-details {
+    display: block;
+    white-space: nowrap;
+}
+
+.stock-target-details span {
+    display: block;
+    color: var(--muted);
+    font-size: 0.78rem;
 }
 
 .net-positive {

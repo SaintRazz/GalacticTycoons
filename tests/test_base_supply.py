@@ -51,6 +51,7 @@ class BaseSupplySummaryTests(unittest.TestCase):
             },
         }
         self.company = {
+            "ships": [],
             "technologies": [
                 {"id": 8, "level": 2},
             ],
@@ -135,6 +136,179 @@ class BaseSupplySummaryTests(unittest.TestCase):
             ["North", "South"],
         )
 
+    def test_stockout_estimates_use_current_warehouse_inventory(self):
+        self.bases[0]["warehouse"] = {
+            "mats": [
+                {"id": 12, "am": 24},
+                {"id": 16, "am": 12},
+            ],
+        }
+        self.bases[1]["warehouse"] = {
+            "mats": [
+                {"id": 12, "am": 6},
+            ],
+        }
+
+        result = _build_base_supply_summary(
+            self.bases,
+            self.company,
+            self.game_data,
+        )
+
+        company_water = next(
+            item
+            for item in result["materials"]
+            if item["id"] == 16
+        )
+        company_rations = next(
+            item
+            for item in result["materials"]
+            if item["id"] == 12
+        )
+        south_rations = next(
+            item
+            for item in result["bases"][1]["materials"]
+            if item["id"] == 12
+        )
+        north_rations = next(
+            item
+            for item in result["bases"][0]["materials"]
+            if item["id"] == 12
+        )
+
+        self.assertAlmostEqual(
+            company_water["stockout_days"],
+            12 / 55.8,
+        )
+        self.assertEqual(company_water["stock"], 12)
+        self.assertAlmostEqual(
+            company_water["four_day_stock_target"],
+            223.2,
+        )
+        self.assertAlmostEqual(
+            company_water["additional_stock_needed"],
+            211.2,
+        )
+        self.assertEqual(company_rations["stock"], 30)
+        self.assertAlmostEqual(
+            company_rations["four_day_stock_target"],
+            10,
+        )
+        self.assertEqual(company_rations["additional_stock_needed"], 0)
+        self.assertAlmostEqual(south_rations["stockout_days"], 12)
+        self.assertIsNone(north_rations["stockout_days"])
+
+    def test_stockout_estimate_is_unavailable_without_warehouse_data(self):
+        result = _build_base_supply_summary(
+            self.bases,
+            self.company,
+            self.game_data,
+        )
+
+        water = next(
+            item
+            for item in result["bases"][0]["materials"]
+            if item["id"] == 16
+        )
+
+        self.assertFalse(water["stock_available"])
+        self.assertIsNone(water["stockout_days"])
+        self.assertIsNone(water["four_day_stock_target"])
+        self.assertIsNone(water["additional_stock_needed"])
+
+    def test_stockout_projection_accounts_for_finite_production_queues(self):
+        self.bases[0]["productionOrders"][0]["amt"] = 1
+        self.bases[0]["warehouse"] = {"mats": []}
+        self.bases[1]["warehouse"] = {"mats": []}
+
+        result = _build_base_supply_summary(
+            self.bases,
+            self.company,
+            self.game_data,
+        )
+
+        rations = next(
+            item
+            for item in result["materials"]
+            if item["id"] == 12
+        )
+
+        self.assertGreater(rations["net"], 0)
+        self.assertAlmostEqual(rations["stockout_days"], 0.8)
+
+    def test_inbound_ship_cargo_is_added_to_its_destination_base_inventory(self):
+        self.bases[0]["planetId"] = 1001
+        self.bases[0]["warehouse"] = {
+            "mats": [{"id": 16, "am": 12}],
+        }
+        self.bases[1]["planetId"] = 1002
+        self.bases[1]["warehouse"] = {"mats": []}
+        self.company["ships"] = [
+            {
+                "warehouseId": 501,
+                "flight": {"destPId": 1001, "type": 1},
+            },
+            {
+                "warehouseId": 502,
+                "flight": {"destPId": 1002, "type": 2},
+            },
+            {
+                "warehouseId": 503,
+                "flight": {"destPId": 9999, "type": 1},
+            },
+            {
+                "warehouseId": 504,
+                "flight": None,
+            },
+        ]
+        ship_warehouses = [
+            {
+                "id": 501,
+                "type": 2,
+                "mats": [{"id": 16, "am": 20}],
+            },
+            {
+                "id": 502,
+                "type": 2,
+                "mats": [{"id": 16, "am": 7}],
+            },
+            {
+                "id": 503,
+                "type": 2,
+                "mats": [{"id": 16, "am": 99}],
+            },
+        ]
+
+        result = _build_base_supply_summary(
+            self.bases,
+            self.company,
+            self.game_data,
+            ship_warehouses,
+        )
+
+        north_water = next(
+            item
+            for item in result["bases"][0]["materials"]
+            if item["id"] == 16
+        )
+        south_water = next(
+            item
+            for item in result["bases"][1]["materials"]
+            if item["id"] == 16
+        )
+        company_water = next(
+            item
+            for item in result["materials"]
+            if item["id"] == 16
+        )
+
+        self.assertEqual(north_water["stock"], 32)
+        self.assertEqual(north_water["in_transit_stock"], 20)
+        self.assertEqual(south_water["stock"], 7)
+        self.assertEqual(south_water["in_transit_stock"], 7)
+        self.assertEqual(company_water["stock"], 39)
+        self.assertEqual(company_water["in_transit_stock"], 27)
+
     def test_base_supply_route_requires_a_json_object_and_api_key(self):
         client = app.test_client()
 
@@ -157,6 +331,9 @@ class BaseSupplySummaryTests(unittest.TestCase):
         self.assertIn(b'id="base-tab"', response.data)
         self.assertIn(b'id="base-form"', response.data)
         self.assertIn(b'Limited-access Company API Key', response.data)
+        self.assertIn(b'id="refresh-price-button"', response.data)
+        self.assertIn(b'id="refresh-supply-button"', response.data)
+        self.assertIn(b'id="session-key-status"', response.data)
 
     @patch("app.get_base_supply_summary")
     def test_base_supply_route_returns_completed_summary(self, get_summary):
@@ -188,6 +365,7 @@ class BaseSupplySummaryTests(unittest.TestCase):
         get_json.side_effect = [
             self.bases,
             self.company,
+            [],
             self.game_data,
         ]
 
@@ -199,6 +377,7 @@ class BaseSupplySummaryTests(unittest.TestCase):
             [
                 "https://api.g2.galactictycoons.com/public/company/bases",
                 "https://api.g2.galactictycoons.com/public/company",
+                "https://api.g2.galactictycoons.com/public/company/warehouses",
                 "https://api.g2.galactictycoons.com/gamedata.json",
             ],
         )

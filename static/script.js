@@ -4,6 +4,12 @@ const submitButton = document.querySelector("#submit-button");
 const baseForm = document.querySelector("#base-form");
 const supplyOutput = document.querySelector("#supply-output");
 const baseSubmitButton = document.querySelector("#base-submit-button");
+const refreshPriceButton = document.querySelector("#refresh-price-button");
+const refreshSupplyButton = document.querySelector("#refresh-supply-button");
+const sessionKeyStatus = document.querySelector("#session-key-status");
+const changeApiKeyButton = document.querySelector("#change-api-key-button");
+const marketKeyEntry = document.querySelector("#market-key-entry");
+const baseKeyEntry = document.querySelector("#base-key-entry");
 const pageTitle = document.querySelector("#page-title");
 const pageIntro = document.querySelector("#page-intro");
 const marketTab = document.querySelector("#market-tab");
@@ -40,12 +46,47 @@ baseTab.addEventListener("click", () => {
 });
 
 /*
- * Holds the current query while the manufacturing analysis is in progress.
- *
- * The API key remains only in JavaScript memory during the query.
- * It is not written to disk or displayed on the page.
+ * The API key and last query remain in JavaScript memory for this page
+ * session only. Neither is written to disk or displayed on the page.
  */
+let sessionApiKey = "";
 let currentQuery = null;
+let marketHasResult = false;
+let supplyHasResult = false;
+
+
+function updateApiKeyUi() {
+    const hasKey = Boolean(sessionApiKey);
+    marketKeyEntry.hidden = hasKey;
+    baseKeyEntry.hidden = hasKey;
+    sessionKeyStatus.hidden = !hasKey;
+}
+
+
+function getSessionApiKey(input) {
+    if (!sessionApiKey) {
+        sessionApiKey = input.value.trim();
+
+        if (!sessionApiKey) {
+            input.focus();
+            return null;
+        }
+
+        updateApiKeyUi();
+    }
+
+    input.value = "";
+    return sessionApiKey;
+}
+
+
+changeApiKeyButton.addEventListener("click", () => {
+    sessionApiKey = "";
+    updateApiKeyUi();
+    document.querySelector(
+        basePanel.hidden ? "#api-key" : "#base-api-key"
+    ).focus();
+});
 
 
 /*
@@ -54,14 +95,22 @@ let currentQuery = null;
 form.addEventListener("submit", async (event) => {
     event.preventDefault();
 
+    const apiKey = getSessionApiKey(
+        document.querySelector("#api-key")
+    );
+    if (!apiKey) {
+        output.hidden = false;
+        output.className = "output error";
+        output.textContent = "Enter your Galactic Tycoons API key.";
+        return;
+    }
+
     const commodity = document.querySelector("#commodity").value.trim();
 
     const desiredQuantity = Number.parseInt(
         document.querySelector("#quantity").value,
         10
     );
-
-    const apiKey = document.querySelector("#api-key").value;
 
     /*
      * Create the state for this query.
@@ -72,24 +121,17 @@ form.addEventListener("submit", async (event) => {
      */
     currentQuery = {
         commodity,
-        apiKey,
         desiredQuantity,
         recipeChoices: {},
     };
+    marketHasResult = false;
+    refreshPriceButton.hidden = true;
 
     output.hidden = false;
     output.className = "output";
     output.textContent = "Analyzing production requirements...";
 
     submitButton.disabled = true;
-
-    /*
-     * Clear the visible API-key field immediately.
-     *
-     * The key still exists temporarily in currentQuery so that recipe
-     * selections can continue without making the user enter it again.
-     */
-    document.querySelector("#api-key").value = "";
 
     await continueAnalysis();
 });
@@ -98,12 +140,60 @@ form.addEventListener("submit", async (event) => {
 baseForm.addEventListener("submit", async (event) => {
     event.preventDefault();
 
-    let apiKey = document.querySelector("#base-api-key").value.trim();
+    if (!getSessionApiKey(document.querySelector("#base-api-key"))) {
+        supplyOutput.hidden = false;
+        supplyOutput.className = "output error";
+        supplyOutput.textContent =
+            "Enter your Limited-access Galactic Tycoons API key.";
+        return;
+    }
+
+    supplyHasResult = false;
+    refreshSupplyButton.hidden = true;
+    await loadBaseSupply();
+});
+
+
+refreshPriceButton.addEventListener("click", async () => {
+    if (!currentQuery || !sessionApiKey) {
+        return;
+    }
+
+    refreshPriceButton.disabled = true;
+    submitButton.disabled = true;
+    output.hidden = false;
+    output.className = "output";
+    output.textContent = "Refreshing market and production data...";
+
+    try {
+        await continueAnalysis();
+    } finally {
+        refreshPriceButton.disabled = false;
+    }
+});
+
+
+refreshSupplyButton.addEventListener("click", async () => {
+    if (!sessionApiKey) {
+        return;
+    }
+
+    refreshSupplyButton.disabled = true;
+    baseSubmitButton.disabled = true;
+
+    try {
+        await loadBaseSupply();
+    } finally {
+        refreshSupplyButton.disabled = false;
+    }
+});
+
+
+async function loadBaseSupply() {
     supplyOutput.hidden = false;
     supplyOutput.className = "output";
-    supplyOutput.textContent = "Loading base production and consumption...";
+    supplyOutput.textContent = "Loading base production, stock, and consumption...";
     baseSubmitButton.disabled = true;
-    document.querySelector("#base-api-key").value = "";
 
     try {
         const response = await fetch("/api/base-supply", {
@@ -112,7 +202,7 @@ baseForm.addEventListener("submit", async (event) => {
                 "Content-Type": "application/json",
             },
             body: JSON.stringify({
-                api_key: apiKey,
+                api_key: sessionApiKey,
             }),
         });
 
@@ -132,16 +222,18 @@ baseForm.addEventListener("submit", async (event) => {
 
         supplyOutput.innerHTML =
             renderSupplySummary(data.summary);
+        supplyHasResult = true;
+        refreshSupplyButton.hidden = false;
 
     } catch (error) {
         supplyOutput.className = "output error";
         supplyOutput.textContent = error.message;
 
     } finally {
-        apiKey = "";
         baseSubmitButton.disabled = false;
+        refreshSupplyButton.hidden = !supplyHasResult;
     }
-});
+}
 
 
 /*
@@ -178,7 +270,7 @@ async function continueAnalysis() {
 
             body: JSON.stringify({
                 commodity: currentQuery.commodity,
-                api_key: currentQuery.apiKey,
+                api_key: sessionApiKey,
                 desired_quantity: currentQuery.desiredQuantity,
                 recipe_choices: currentQuery.recipeChoices,
             }),
@@ -209,6 +301,8 @@ async function continueAnalysis() {
          */
         if (data.status === "complete") {
             output.innerHTML = renderResult(data.result);
+            marketHasResult = true;
+            refreshPriceButton.hidden = false;
 
             finishQuery();
             return;
@@ -433,17 +527,11 @@ function renderRecipeChoice(data) {
 
 
 /*
- * End the current query and remove sensitive/transient state.
+ * Re-enable starting a new query after the current analysis ends.
  */
 function finishQuery() {
-
-    if (currentQuery) {
-        currentQuery.apiKey = "";
-    }
-
-    currentQuery = null;
-
     submitButton.disabled = false;
+    refreshPriceButton.hidden = !marketHasResult;
 }
 
 
@@ -659,7 +747,7 @@ function renderSupplySummary(summary) {
         <section class="base-breakdown" aria-labelledby="base-breakdown-title">
             <h2 id="base-breakdown-title">By base</h2>
             <p class="section-note">
-                Expand a base to see its production, consumption, and net balance.
+                Expand a base to see its production, consumption, net balance, stock level, 4-day target, and stockout estimate.
             </p>
             ${baseMarkup}
         </section>
@@ -677,6 +765,8 @@ function renderSupplyTable(materials) {
                         <th scope="col">Production</th>
                         <th scope="col">Consumption</th>
                         <th scope="col">Net</th>
+                        <th scope="col">Time to stockout</th>
+                        <th scope="col">Stock / 4-day target</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -705,6 +795,25 @@ function renderSupplyTable(materials) {
                                     <td class="${netClass}">
                                         ${net > 0 ? "+" : ""}${formatQuantity(net)}
                                     </td>
+                                    <td>${formatTimeToStockout(material.stockout_days, material.stock_available)}</td>
+                                    <td>
+                                        ${
+                                            material.stock_available
+                                                ? `
+                                                    <span class="stock-target-details">
+                                                        <span>Current incl. inbound: ${formatQuantity(material.stock)}</span>
+                                                        ${
+                                                            Number(material.in_transit_stock) > 0
+                                                                ? `<span>In transit: ${formatQuantity(material.in_transit_stock)}</span>`
+                                                                : ""
+                                                        }
+                                                        <span>4-day target: ${formatQuantity(material.four_day_stock_target)}</span>
+                                                        <span>Additional needed: ${formatQuantity(material.additional_stock_needed)}</span>
+                                                    </span>
+                                                `
+                                                : "Stock data unavailable"
+                                        }
+                                    </td>
                                 </tr>
                             `;
                         }
@@ -730,6 +839,37 @@ function formatQuantity(value) {
     return Number.isInteger(number)
         ? number.toString()
         : number.toFixed(2);
+}
+
+
+function formatTimeToStockout(days, stockAvailable) {
+    if (!stockAvailable) {
+        return "Stock data unavailable";
+    }
+
+    if (days === null || days === undefined) {
+        return "No projected stockout";
+    }
+
+    const number = Number(days);
+    if (!Number.isFinite(number) || number < 0) {
+        return "Unavailable";
+    }
+
+    if (number === 0) {
+        return "Now";
+    }
+
+    if (number >= 1) {
+        return `${formatQuantity(number)} days`;
+    }
+
+    const hours = number * 24;
+    if (hours >= 1) {
+        return `${formatQuantity(hours)} hours`;
+    }
+
+    return `${Math.max(1, Math.floor(number * 24 * 60))} min`;
 }
 
 
