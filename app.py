@@ -134,6 +134,134 @@ def base_supply_lookup():
     })
 
 
+@app.post("/api/delivery-order")
+def delivery_order():
+    payload = request.get_json(silent=True) or {}
+
+    if not isinstance(payload, dict):
+        return jsonify({
+            "error": "The request body must be a JSON object."
+        }), 400
+
+    api_key = str(payload.get("api_key", "")).strip()
+    base_id = payload.get("base_id")
+    material_id = payload.get("material_id")
+
+    if not api_key:
+        return jsonify({
+            "error": "Enter your Limited-access Galactic Tycoons API key."
+        }), 400
+
+    if (
+        not isinstance(base_id, int)
+        or isinstance(base_id, bool)
+        or not isinstance(material_id, int)
+        or isinstance(material_id, bool)
+    ):
+        return jsonify({
+            "error": "A valid base and resource are required."
+        }), 400
+
+    try:
+        summary = get_base_supply_summary(api_key)
+
+    except ApiClientError as error:
+        return jsonify({
+            "error": str(error)
+        }), error.status_code
+
+    destination = next(
+        (base for base in summary["bases"] if base["id"] == base_id),
+        None,
+    )
+    if destination is None:
+        return jsonify({
+            "error": "The selected base is no longer available."
+        }), 404
+
+    needed = next(
+        (
+            material for material in destination["materials"]
+            if material["id"] == material_id
+        ),
+        None,
+    )
+    if needed is None:
+        return jsonify({
+            "error": "The selected resource is no longer available."
+        }), 404
+
+    if not needed["stock_available"]:
+        return jsonify({
+            "error": "Warehouse stock is unavailable for the selected base."
+        }), 409
+
+    if needed["net"] >= 0 or needed["consumption"] <= 0:
+        return jsonify({
+            "error": "The selected base is no longer a net consumer of this resource."
+        }), 409
+
+    quantity = max(0, needed["consumption"] * 4 - needed["stock"])
+    if quantity <= 0:
+        return jsonify({
+            "error": "The selected base already has enough stock for four days."
+        }), 409
+
+    suppliers = []
+    for base in summary["bases"]:
+        if base["id"] == destination["id"]:
+            continue
+
+        material = next(
+            (
+                item for item in base["materials"]
+                if item["id"] == material_id
+            ),
+            None,
+        )
+        if (
+            material is not None
+            and material["stock_available"]
+            and material["net"] > 0
+        ):
+            suppliers.append((base, material))
+
+    if not suppliers:
+        return jsonify({
+            "error": "No other net-producing base is available for this resource."
+        }), 409
+
+    stock_source, stock_material = max(
+        suppliers,
+        key=lambda item: (
+            item[1]["warehouse_stock"] / item[1]["consumption"]
+            if item[1]["consumption"] > 0
+            else 0
+        ),
+    )
+    stock_days_supply = (
+        stock_material["warehouse_stock"] / stock_material["consumption"]
+        if stock_material["consumption"] > 0
+        else 0
+    )
+    source, source_material = (
+        (stock_source, stock_material)
+        if stock_days_supply >= 4
+        else max(suppliers, key=lambda item: item[1]["net"])
+    )
+
+    return jsonify({
+        "status": "complete",
+        "order": {
+            "destination_base": destination["name"],
+            "resource": needed["name"],
+            "quantity": quantity,
+            "source_base": source["name"],
+            "source_stock": source_material["warehouse_stock"],
+        },
+    })
+
+
 if __name__ == "__main__":
     app.run(
         host="127.0.0.1",

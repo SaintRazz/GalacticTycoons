@@ -269,6 +269,7 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
                 "production_consumption": 0.0,
                 "workforce_consumption": 0.0,
                 "stock": 0.0,
+                "warehouse_stock": 0.0,
                 "in_transit_stock": 0.0,
                 "stock_available": True,
             }
@@ -388,6 +389,8 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
             inventory_amounts["stock"] += amount
             if in_transit:
                 inventory_amounts["in_transit_stock"] += amount
+            elif material_id in totals:
+                totals[material_id]["warehouse_stock"] += amount
 
             if material_id in totals:
                 totals[material_id]["stock"] += amount
@@ -1011,6 +1014,7 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
                 "production_consumption",
                 "workforce_consumption",
                 "stock",
+                "warehouse_stock",
                 "in_transit_stock",
             ):
                 company_totals[material_id][rate_name] += rates[rate_name]
@@ -1078,6 +1082,45 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
             ),
         })
 
+    base_names_by_planet = {
+        base.get("planetId"): base.get(
+            "name",
+            f'Base {base.get("id", "")}',
+        )
+        for base in bases
+        if isinstance(base, dict)
+    }
+    deliveries = []
+    for ship in company.get("ships", []):
+        flight = ship.get("flight")
+        if flight is None or flight.get("type") in (0, 3):
+            continue
+
+        ship_warehouse = warehouse_by_id[ship["warehouseId"]]
+        destination_planet_id = flight["destPId"]
+        manifest = [
+            {
+                "name": materials_by_id.get(
+                    item["id"],
+                    {"name": f'Material {item["id"]}'},
+                )["name"],
+                "quantity": item["am"],
+            }
+            for item in ship_warehouse.get("mats", [])
+        ]
+        ship_name = ship.get("name") or ship.get("shipName")
+        if not ship_name:
+            ship_name = f'Ship {ship.get("id", "")}'.strip()
+
+        deliveries.append({
+            "name": ship_name,
+            "manifest": manifest,
+            "destination": base_names_by_planet.get(
+                destination_planet_id,
+                f"Planet {destination_planet_id}",
+            ),
+        })
+
     return {
         "materials": format_material_totals(
             company_totals,
@@ -1091,6 +1134,7 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
             company_rate_events,
         ),
         "bases": base_summaries,
+        "deliveries": deliveries,
     }
 
 

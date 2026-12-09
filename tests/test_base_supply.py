@@ -245,6 +245,7 @@ class BaseSupplySummaryTests(unittest.TestCase):
         self.bases[1]["warehouse"] = {"mats": []}
         self.company["ships"] = [
             {
+                "name": "Courier",
                 "warehouseId": 501,
                 "flight": {"destPId": 1001, "type": 1},
             },
@@ -308,6 +309,16 @@ class BaseSupplySummaryTests(unittest.TestCase):
         self.assertEqual(south_water["in_transit_stock"], 7)
         self.assertEqual(company_water["stock"], 39)
         self.assertEqual(company_water["in_transit_stock"], 27)
+        self.assertEqual(
+            result["deliveries"][0],
+            {
+                "name": "Courier",
+                "manifest": [
+                    {"name": "Drinking Water", "quantity": 20},
+                ],
+                "destination": "North",
+            },
+        )
 
     def test_production_display_omits_maintenance_feedstock_and_intermediates(self):
         self.game_data["materials"].extend([
@@ -353,6 +364,7 @@ class BaseSupplySummaryTests(unittest.TestCase):
         self.bases[1]["warehouse"] = {"mats": []}
         self.company["ships"] = [
             {
+                "name": "Courier",
                 "warehouseId": 501,
                 "flight": {"destPId": 1001, "type": 1},
             },
@@ -428,6 +440,8 @@ class BaseSupplySummaryTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'id="base-tab"', response.data)
         self.assertIn(b'id="base-form"', response.data)
+        self.assertIn(b'id="deliveries-tab"', response.data)
+        self.assertIn(b'id="delivery-orders"', response.data)
         self.assertIn(b'Limited-access Company API Key', response.data)
         self.assertIn(b'id="refresh-price-button"', response.data)
         self.assertIn(b'id="refresh-supply-button"', response.data)
@@ -457,6 +471,140 @@ class BaseSupplySummaryTests(unittest.TestCase):
             },
         )
         get_summary.assert_called_once_with("temporary-test-key")
+
+    @patch("app.get_base_supply_summary")
+    def test_delivery_order_uses_source_with_greatest_days_supply(
+        self,
+        get_summary,
+    ):
+        get_summary.return_value = {
+            "bases": [
+                {
+                    "id": 101,
+                    "name": "North",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": -2,
+                        "consumption": 5,
+                        "stock": 8,
+                        "warehouse_stock": 8,
+                        "stock_available": True,
+                    }],
+                },
+                {
+                    "id": 102,
+                    "name": "South",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": 4,
+                        "consumption": 2,
+                        "stock": 110,
+                        "warehouse_stock": 30,
+                        "stock_available": True,
+                    }],
+                },
+                {
+                    "id": 103,
+                    "name": "West",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": 3,
+                        "consumption": 10,
+                        "stock": 95,
+                        "warehouse_stock": 75,
+                        "stock_available": True,
+                    }],
+                },
+            ],
+        }
+
+        response = app.test_client().post(
+            "/api/delivery-order",
+            json={
+                "api_key": "temporary-test-key",
+                "base_id": 101,
+                "material_id": 16,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json()["order"],
+            {
+                "destination_base": "North",
+                "resource": "Drinking Water",
+                "quantity": 12,
+                "source_base": "South",
+                "source_stock": 30,
+            },
+        )
+        get_summary.assert_called_once_with("temporary-test-key")
+
+    @patch("app.get_base_supply_summary")
+    def test_delivery_order_falls_back_to_greatest_net_producer_below_four_days(
+        self,
+        get_summary,
+    ):
+        get_summary.return_value = {
+            "bases": [
+                {
+                    "id": 101,
+                    "name": "North",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": -2,
+                        "consumption": 5,
+                        "stock": 8,
+                        "warehouse_stock": 8,
+                        "stock_available": True,
+                    }],
+                },
+                {
+                    "id": 102,
+                    "name": "South",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": 8,
+                        "consumption": 10,
+                        "stock": 30,
+                        "warehouse_stock": 30,
+                        "stock_available": True,
+                    }],
+                },
+                {
+                    "id": 103,
+                    "name": "West",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": 4,
+                        "consumption": 20,
+                        "stock": 75,
+                        "warehouse_stock": 75,
+                        "stock_available": True,
+                    }],
+                },
+            ],
+        }
+
+        response = app.test_client().post(
+            "/api/delivery-order",
+            json={
+                "api_key": "temporary-test-key",
+                "base_id": 101,
+                "material_id": 16,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        order = response.get_json()["order"]
+        self.assertEqual(order["source_base"], "South")
+        self.assertEqual(order["source_stock"], 30)
 
     @patch("api_client._get_json")
     def test_summary_fetches_limited_access_company_data(self, get_json):

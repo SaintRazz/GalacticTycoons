@@ -14,8 +14,13 @@ const pageTitle = document.querySelector("#page-title");
 const pageIntro = document.querySelector("#page-intro");
 const marketTab = document.querySelector("#market-tab");
 const baseTab = document.querySelector("#base-tab");
+const deliveriesTab = document.querySelector("#deliveries-tab");
 const marketPanel = document.querySelector("#market-panel");
 const basePanel = document.querySelector("#base-panel");
+const deliveriesPanel = document.querySelector("#deliveries-panel");
+const deliveryOrdersOutput = document.querySelector("#delivery-orders");
+const activeDeliveriesOutput = document.querySelector("#active-deliveries");
+const deliveryOrderStatus = document.querySelector("#delivery-order-status");
 
 marketTab.addEventListener("click", () => {
     marketTab.classList.add("active");
@@ -25,6 +30,9 @@ marketTab.addEventListener("click", () => {
     baseTab.classList.remove("active");
     baseTab.setAttribute("aria-pressed", "false");
     basePanel.hidden = true;
+    deliveriesTab.classList.remove("active");
+    deliveriesTab.setAttribute("aria-pressed", "false");
+    deliveriesPanel.hidden = true;
 
     pageTitle.textContent = "Market price lookup";
     pageIntro.textContent =
@@ -39,10 +47,30 @@ baseTab.addEventListener("click", () => {
     marketTab.classList.remove("active");
     marketTab.setAttribute("aria-pressed", "false");
     marketPanel.hidden = true;
+    deliveriesTab.classList.remove("active");
+    deliveriesTab.setAttribute("aria-pressed", "false");
+    deliveriesPanel.hidden = true;
 
     pageTitle.textContent = "Base supply overview";
     pageIntro.textContent =
         "Review maintenance resources needed for base operations and feedstock and outputs from current production queues.";
+});
+
+deliveriesTab.addEventListener("click", () => {
+    deliveriesTab.classList.add("active");
+    deliveriesTab.setAttribute("aria-pressed", "true");
+    deliveriesPanel.hidden = false;
+
+    marketTab.classList.remove("active");
+    marketTab.setAttribute("aria-pressed", "false");
+    marketPanel.hidden = true;
+    baseTab.classList.remove("active");
+    baseTab.setAttribute("aria-pressed", "false");
+    basePanel.hidden = true;
+
+    pageTitle.textContent = "Deliveries";
+    pageIntro.textContent =
+        "Review generated delivery orders and ships currently in transit.";
 });
 
 /*
@@ -53,6 +81,7 @@ let sessionApiKey = "";
 let currentQuery = null;
 let marketHasResult = false;
 let supplyHasResult = false;
+let deliveryOrders = [];
 
 
 function updateApiKeyUi() {
@@ -84,7 +113,7 @@ changeApiKeyButton.addEventListener("click", () => {
     sessionApiKey = "";
     updateApiKeyUi();
     document.querySelector(
-        basePanel.hidden ? "#api-key" : "#base-api-key"
+        marketPanel.hidden ? "#base-api-key" : "#api-key"
     ).focus();
 });
 
@@ -222,6 +251,7 @@ async function loadBaseSupply() {
 
         supplyOutput.innerHTML =
             renderSupplySummary(data.summary);
+        renderDeliveryLists(data.summary.deliveries);
         supplyHasResult = true;
         refreshSupplyButton.hidden = false;
 
@@ -234,6 +264,73 @@ async function loadBaseSupply() {
         refreshSupplyButton.hidden = !supplyHasResult;
     }
 }
+
+
+supplyOutput.addEventListener("click", async (event) => {
+    const button = event.target.closest?.(".create-order-button");
+    if (!button) {
+        return;
+    }
+
+    button.disabled = true;
+    deliveryOrderStatus.hidden = false;
+    deliveryOrderStatus.className = "delivery-order-status";
+    deliveryOrderStatus.textContent = "Checking current warehouse stock...";
+
+    try {
+        const response = await fetch("/api/delivery-order", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                api_key: sessionApiKey,
+                base_id: Number(button.dataset.baseId),
+                material_id: Number(button.dataset.materialId),
+            }),
+        });
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "The delivery order could not be created.");
+        }
+        if (data.status !== "complete" || !data.order) {
+            throw new Error("The server returned an unexpected response.");
+        }
+
+        deliveryOrders.push(data.order);
+        renderDeliveryOrders();
+        deliveryOrderStatus.textContent =
+            `Order created: ${formatQuantity(data.order.quantity)} ${data.order.resource} from ${data.order.source_base} to ${data.order.destination_base}.`;
+
+    } catch (error) {
+        deliveryOrderStatus.className = "delivery-order-status error";
+        deliveryOrderStatus.textContent = error.message;
+
+    } finally {
+        button.disabled = false;
+    }
+});
+
+
+deliveryOrdersOutput.addEventListener("click", (event) => {
+    const button = event.target.closest?.(".delete-order-button");
+    if (!button) {
+        return;
+    }
+
+    const orderIndex = Number(button.dataset.orderIndex);
+    if (
+        !Number.isInteger(orderIndex)
+        || orderIndex < 0
+        || orderIndex >= deliveryOrders.length
+    ) {
+        return;
+    }
+
+    deliveryOrders.splice(orderIndex, 1);
+    renderDeliveryOrders();
+});
 
 
 /*
@@ -725,7 +822,7 @@ function renderSupplySummary(summary) {
                                 ${surplusCount} surplus | ${deficitCount} deficit
                             </span>
                         </summary>
-                        ${renderSupplyTable(materials)}
+                        ${renderSupplyTable(materials, base.id)}
                     </details>
                 `;
             }
@@ -782,6 +879,93 @@ function renderSupplySummary(summary) {
             </section>
         </section>
     `;
+}
+
+
+function renderDeliveryOrders() {
+    deliveryOrdersOutput.innerHTML = deliveryOrders.length
+        ? `
+            <div class="delivery-table-wrap">
+                <table class="delivery-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Base needing supply</th>
+                            <th scope="col">Resource needed</th>
+                            <th scope="col">Quantity</th>
+                            <th scope="col">Draw from</th>
+                            <th scope="col">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${deliveryOrders.map(
+                            (order, index) => `
+                                <tr>
+                                    <th scope="row">${escapeHtml(order.destination_base)}</th>
+                                    <td>${escapeHtml(order.resource)}</td>
+                                    <td>${formatQuantity(order.quantity)}</td>
+                                    <td>${escapeHtml(order.source_base)}</td>
+                                    <td>
+                                        <button
+                                            type="button"
+                                            class="delete-order-button"
+                                            data-order-index="${index}"
+                                            aria-label="Delete delivery order for ${escapeHtml(order.resource)} to ${escapeHtml(order.destination_base)}"
+                                        >
+                                            Delete
+                                        </button>
+                                    </td>
+                                </tr>
+                            `
+                        ).join("")}
+                    </tbody>
+                </table>
+            </div>
+        `
+        : `<p class="empty-summary">Create orders from the Base Supply tab.</p>`;
+}
+
+
+function renderDeliveryLists(deliveries) {
+    renderDeliveryOrders();
+    const ships = Array.isArray(deliveries) ? deliveries : [];
+
+    activeDeliveriesOutput.innerHTML = ships.length
+        ? `
+            <div class="delivery-table-wrap">
+                <table class="delivery-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Ship</th>
+                            <th scope="col">Manifest</th>
+                            <th scope="col">Destination</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${ships.map(
+                            (ship) => {
+                                const manifest = Array.isArray(ship.manifest)
+                                    ? ship.manifest
+                                    : [];
+                                const manifestText = manifest.length
+                                    ? manifest.map(
+                                        (item) => `${escapeHtml(item.name)}: ${formatQuantity(item.quantity)}`
+                                    ).join("<br>")
+                                    : "Empty";
+
+                                return `
+                                    <tr>
+                                        <th scope="row">${escapeHtml(ship.name)}</th>
+                                        <td>${manifestText}</td>
+                                        <td>${escapeHtml(ship.destination)}</td>
+                                    </tr>
+                                `;
+                            }
+                        ).join("")}
+                    </tbody>
+                </table>
+            </div>
+        `
+        : `<p class="empty-summary">No ships are currently in transit.</p>`;
 }
 
 
@@ -853,7 +1037,7 @@ function renderProductionCategory(
 }
 
 
-function renderSupplyTable(materials) {
+function renderSupplyTable(materials, baseId = null) {
     return `
         <div class="supply-table-wrap">
             <table class="supply-table">
@@ -897,6 +1081,21 @@ function renderSupplyTable(materials) {
                                     </td>
                                     <td class="${netClass}">
                                         ${net > 0 ? "+" : ""}${formatQuantity(net)}
+                                        ${
+                                            net < 0 && baseId !== null
+                                                ? `
+                                                    <button
+                                                        type="button"
+                                                        class="create-order-button"
+                                                        data-base-id="${baseId}"
+                                                        data-material-id="${material.id}"
+                                                        aria-label="Create delivery order for ${escapeHtml(material.name)} to this base"
+                                                    >
+                                                        Create Order
+                                                    </button>
+                                                `
+                                                : ""
+                                        }
                                     </td>
                                     <td>${formatTimeToStockout(material.stockout_days, material.stock_available)}</td>
                                     <td>

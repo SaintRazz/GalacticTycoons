@@ -367,6 +367,71 @@ button:disabled {
     font-weight: 700;
 }
 
+.create-order-button {
+    display: block;
+    margin: 0.45rem 0 0 auto;
+    padding: 0.45rem 0.55rem;
+    font-size: 0.72rem;
+    white-space: nowrap;
+}
+
+.delete-order-button {
+    margin: 0;
+    padding: 0.45rem 0.6rem;
+    background: var(--error);
+    font-size: 0.75rem;
+}
+
+.delete-order-button:hover,
+.delete-order-button:focus-visible {
+    background: #792a24;
+}
+
+.delivery-section {
+    margin-top: 1.5rem;
+}
+
+.delivery-section h3 {
+    margin: 0 0 0.7rem;
+    font-size: 1.2rem;
+    font-weight: 500;
+}
+
+.delivery-order-status {
+    margin: 0.5rem 0;
+    color: var(--accent-dark);
+    font: 0.85rem/1.45 Arial, sans-serif;
+}
+
+.delivery-table-wrap {
+    overflow-x: auto;
+}
+
+.delivery-table {
+    width: 100%;
+    border-collapse: collapse;
+    font: 0.88rem/1.4 Arial, sans-serif;
+    text-align: left;
+}
+
+.delivery-table th,
+.delivery-table td {
+    padding: 0.75rem 0.65rem;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+}
+
+.delivery-table thead th {
+    color: var(--muted);
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.delivery-table tbody th {
+    font-weight: 700;
+}
+
 .base-breakdown {
     margin-top: 2rem;
 }

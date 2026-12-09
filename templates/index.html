@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Galactic Tycoons | Market and Base Supply</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='6') }}">
-    <script src="{{ url_for('static', filename='script.js', v='7') }}" defer></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='8') }}">
+    <script src="{{ url_for('static', filename='script.js', v='8') }}" defer></script>
 </head>
 <body>
     <main class="container">
@@ -32,6 +32,15 @@
                     aria-pressed="false"
                 >
                     Base supply
+                </button>
+                <button
+                    type="button"
+                    id="deliveries-tab"
+                    class="tool-tab"
+                    aria-controls="deliveries-panel"
+                    aria-pressed="false"
+                >
+                    Deliveries
                 </button>
             </nav>
 
@@ -100,6 +109,23 @@
                 </p>
                 <button type="button" id="refresh-supply-button" hidden>Refresh results</button>
                 <div id="supply-output" class="output" aria-live="polite" hidden></div>
+            </section>
+
+            <section id="deliveries-panel" class="tool-panel" aria-labelledby="deliveries-heading" hidden>
+                <h2 id="deliveries-heading">Deliveries</h2>
+                <section class="delivery-section" aria-labelledby="delivery-orders-heading">
+                    <h3 id="delivery-orders-heading">Delivery Order</h3>
+                    <p id="delivery-order-status" class="delivery-order-status" aria-live="polite" hidden></p>
+                    <div id="delivery-orders" aria-live="polite">
+                        <p class="empty-summary">Create orders from the Base Supply tab.</p>
+                    </div>
+                </section>
+                <section class="delivery-section" aria-labelledby="active-deliveries-heading">
+                    <h3 id="active-deliveries-heading">Ships in transit</h3>
+                    <div id="active-deliveries" aria-live="polite">
+                        <p class="empty-summary">Analyze Base Supply to load current deliveries.</p>
+                    </div>
+                </section>
             </section>
         </section>
     </main>
