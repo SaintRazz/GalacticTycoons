@@ -383,14 +383,17 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
                 material_id,
                 {
                     "stock": 0.0,
+                    "warehouse_stock": 0.0,
                     "in_transit_stock": 0.0,
                 },
             )
             inventory_amounts["stock"] += amount
             if in_transit:
                 inventory_amounts["in_transit_stock"] += amount
-            elif material_id in totals:
-                totals[material_id]["warehouse_stock"] += amount
+            else:
+                inventory_amounts["warehouse_stock"] += amount
+                if material_id in totals:
+                    totals[material_id]["warehouse_stock"] += amount
 
             if material_id in totals:
                 totals[material_id]["stock"] += amount
@@ -416,34 +419,51 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
     ):
         feedstock = []
         outputs = []
+        all_materials = []
 
         for material_id, rates in totals.items():
             material = materials_by_id.get(material_id, {})
             name = material.get("name", f"Material {material_id}")
+            inventory_amounts = inventory.get(
+                material_id,
+                {
+                    "stock": 0.0,
+                    "warehouse_stock": 0.0,
+                    "in_transit_stock": 0.0,
+                },
+            )
+            consumption_rate = (
+                rates["feedstock"]
+                + workforce_rates.get(material_id, 0)
+            )
+            net_rate = rates["output"] - consumption_rate
+            all_materials.append({
+                "id": material_id,
+                "name": name,
+                "production": rates["output"],
+                "consumption": consumption_rate,
+                "net": net_rate,
+                "stock_available": inventory_available,
+                "stock": inventory_amounts["stock"],
+                "warehouse_stock": inventory_amounts["warehouse_stock"],
+                "in_transit_stock": inventory_amounts["in_transit_stock"],
+            })
 
             if (
                 material_id not in SUPPLY_MATERIAL_IDS
                 and rates["feedstock"] > 0
                 and rates["output"] == 0
             ):
-                inventory_amounts = inventory.get(
-                    material_id,
-                    {
-                        "stock": 0.0,
-                        "in_transit_stock": 0.0,
-                    },
-                )
-                net_rate = (
-                    rates["output"]
-                    - rates["feedstock"]
-                    - workforce_rates.get(material_id, 0)
-                )
                 feedstock.append({
                     "id": material_id,
                     "name": name,
                     "rate": rates["feedstock"],
+                    "production": rates["output"],
+                    "consumption": consumption_rate,
+                    "net": net_rate,
                     "stock_available": inventory_available,
                     "stock": inventory_amounts["stock"],
+                    "warehouse_stock": inventory_amounts["warehouse_stock"],
                     "in_transit_stock": (
                         inventory_amounts["in_transit_stock"]
                     ),
@@ -462,6 +482,15 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
                     "id": material_id,
                     "name": name,
                     "rate": rates["output"],
+                    "production": rates["output"],
+                    "consumption": consumption_rate,
+                    "net": net_rate,
+                    "stock_available": inventory_available,
+                    "stock": inventory_amounts["stock"],
+                    "warehouse_stock": inventory_amounts["warehouse_stock"],
+                    "in_transit_stock": (
+                        inventory_amounts["in_transit_stock"]
+                    ),
                 })
 
         def sort_by_name(item):
@@ -470,6 +499,7 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
         return {
             "feedstock": sorted(feedstock, key=sort_by_name),
             "outputs": sorted(outputs, key=sort_by_name),
+            "materials": sorted(all_materials, key=sort_by_name),
         }
 
     def estimate_stockout_days(stock, net_rate, rate_events):
@@ -1041,10 +1071,12 @@ def _build_base_supply_summary(bases, company, game_data, warehouses=None):
                 material_id,
                 {
                     "stock": 0.0,
+                    "warehouse_stock": 0.0,
                     "in_transit_stock": 0.0,
                 },
             )
             company_amounts["stock"] += amounts["stock"]
+            company_amounts["warehouse_stock"] += amounts["warehouse_stock"]
             company_amounts["in_transit_stock"] += (
                 amounts["in_transit_stock"]
             )

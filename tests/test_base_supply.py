@@ -395,9 +395,21 @@ class BaseSupplySummaryTests(unittest.TestCase):
             [item["name"] for item in north_production["outputs"]],
             ["Pie", "Steel"],
         )
+        iron_bar_rates = next(
+            item
+            for item in north_production["materials"]
+            if item["name"] == "Iron Bar"
+        )
+        self.assertAlmostEqual(iron_bar_rates["production"], 13.2)
+        self.assertAlmostEqual(iron_bar_rates["consumption"], 13.2)
+        self.assertAlmostEqual(iron_bar_rates["net"], 0)
         self.assertEqual(
-            north_production,
-            company_production,
+            north_production["feedstock"],
+            company_production["feedstock"],
+        )
+        self.assertEqual(
+            north_production["outputs"],
+            company_production["outputs"],
         )
         self.assertAlmostEqual(
             north_production["feedstock"][0]["rate"],
@@ -413,6 +425,18 @@ class BaseSupplySummaryTests(unittest.TestCase):
         self.assertEqual(
             north_production["feedstock"][0]["in_transit_stock"],
             13,
+        )
+        self.assertEqual(
+            north_production["feedstock"][0]["warehouse_stock"],
+            13,
+        )
+        self.assertAlmostEqual(
+            north_production["feedstock"][0]["consumption"],
+            13.2,
+        )
+        self.assertAlmostEqual(
+            north_production["feedstock"][0]["net"],
+            -13.2,
         )
         self.assertAlmostEqual(
             north_production["feedstock"][0]["stockout_days"],
@@ -490,6 +514,7 @@ class BaseSupplySummaryTests(unittest.TestCase):
                         "stock": 8,
                         "warehouse_stock": 8,
                         "stock_available": True,
+                        "stockout_days": 3,
                     }],
                 },
                 {
@@ -544,6 +569,82 @@ class BaseSupplySummaryTests(unittest.TestCase):
         get_summary.assert_called_once_with("temporary-test-key")
 
     @patch("app.get_base_supply_summary")
+    def test_delivery_order_is_created_when_target_has_over_four_days_stock(
+        self,
+        get_summary,
+    ):
+        base_summary = {
+            "bases": [
+                {
+                    "id": 101,
+                    "name": "North",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": -1,
+                        "consumption": 5,
+                        "stock": 30,
+                        "warehouse_stock": 30,
+                        "stock_available": True,
+                        "stockout_days": 30,
+                    }],
+                },
+                {
+                    "id": 102,
+                    "name": "South",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": 1,
+                        "consumption": 1,
+                        "stock": 20,
+                        "warehouse_stock": 20,
+                        "stock_available": True,
+                    }],
+                },
+            ],
+        }
+        no_stockout_summary = {
+            **base_summary,
+            "bases": [
+                {
+                    **base_summary["bases"][0],
+                    "materials": [{
+                        **base_summary["bases"][0]["materials"][0],
+                        "stockout_days": None,
+                    }],
+                },
+                base_summary["bases"][1],
+            ],
+        }
+        get_summary.side_effect = [
+            base_summary,
+            no_stockout_summary,
+        ]
+
+        for _ in range(2):
+            response = app.test_client().post(
+                "/api/delivery-order",
+                json={
+                    "api_key": "temporary-test-key",
+                    "base_id": 101,
+                    "material_id": 16,
+                },
+            )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                response.get_json()["order"],
+                {
+                    "destination_base": "North",
+                    "resource": "Drinking Water",
+                    "quantity": 20,
+                    "source_base": "South",
+                    "source_stock": 20,
+                },
+            )
+
+    @patch("app.get_base_supply_summary")
     def test_delivery_order_falls_back_to_greatest_net_producer_below_four_days(
         self,
         get_summary,
@@ -561,6 +662,7 @@ class BaseSupplySummaryTests(unittest.TestCase):
                         "stock": 8,
                         "warehouse_stock": 8,
                         "stock_available": True,
+                        "stockout_days": 3,
                     }],
                 },
                 {
@@ -605,6 +707,73 @@ class BaseSupplySummaryTests(unittest.TestCase):
         order = response.get_json()["order"]
         self.assertEqual(order["source_base"], "South")
         self.assertEqual(order["source_stock"], 30)
+
+    @patch("app.get_base_supply_summary")
+    def test_production_delivery_order_uses_feedstock_and_output_rates(
+        self,
+        get_summary,
+    ):
+        get_summary.return_value = {
+            "bases": [
+                {
+                    "id": 101,
+                    "name": "North",
+                    "production": {
+                        "feedstock": [{
+                            "id": 1,
+                            "name": "Iron Ore",
+                            "rate": 5,
+                            "consumption": 5,
+                            "net": -5,
+                            "stock": 30,
+                            "stock_available": True,
+                            "stockout_days": 6,
+                        }],
+                        "outputs": [],
+                    },
+                },
+                {
+                    "id": 102,
+                    "name": "South",
+                    "production": {
+                        "feedstock": [],
+                        "outputs": [],
+                        "materials": [{
+                            "id": 1,
+                            "name": "Iron Ore",
+                            "production": 12,
+                            "consumption": 2,
+                            "net": 10,
+                            "stock": 30,
+                            "warehouse_stock": 20,
+                            "stock_available": True,
+                        }],
+                    },
+                },
+            ],
+        }
+
+        response = app.test_client().post(
+            "/api/delivery-order",
+            json={
+                "api_key": "temporary-test-key",
+                "base_id": 101,
+                "material_id": 1,
+                "order_type": "production",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.get_json()["order"],
+            {
+                "destination_base": "North",
+                "resource": "Iron Ore",
+                "quantity": 20,
+                "source_base": "South",
+                "source_stock": 20,
+            },
+        )
 
     @patch("api_client._get_json")
     def test_summary_fetches_limited_access_company_data(self, get_json):

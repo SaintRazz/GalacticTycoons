@@ -287,6 +287,7 @@ supplyOutput.addEventListener("click", async (event) => {
                 api_key: sessionApiKey,
                 base_id: Number(button.dataset.baseId),
                 material_id: Number(button.dataset.materialId),
+                order_type: button.dataset.orderType || "maintenance",
             }),
         });
         const data = await response.json();
@@ -834,7 +835,7 @@ function renderSupplySummary(summary) {
             (base, index) => `
                 <details class="base-card"${index === 0 ? " open" : ""}>
                     <summary>${escapeHtml(base.name)}</summary>
-                    ${renderProductionBreakdown(base.production)}
+                    ${renderProductionBreakdown(base.production, base.id)}
                 </details>
             `
         ).join("")
@@ -969,7 +970,7 @@ function renderDeliveryLists(deliveries) {
 }
 
 
-function renderProductionBreakdown(production) {
+function renderProductionBreakdown(production, baseId = null) {
     const feedstock = Array.isArray(production?.feedstock)
         ? production.feedstock
         : [];
@@ -983,7 +984,8 @@ function renderProductionBreakdown(production) {
                 "Feedstock",
                 feedstock,
                 "Consumed per day",
-                true
+                true,
+                baseId
             )}
             ${renderProductionCategory(
                 "Outputs",
@@ -999,7 +1001,8 @@ function renderProductionCategory(
     title,
     materials,
     rateLabel,
-    includeStockout = false
+    includeStockout = false,
+    baseId = null
 ) {
     const rows = materials.length
         ? materials.map(
@@ -1009,13 +1012,31 @@ function renderProductionCategory(
                     <td>${formatQuantity(material.rate)}</td>
                     ${
                         includeStockout
-                            ? `<td>${formatTimeToStockout(material.stockout_days, material.stock_available)}</td>`
+                            ? `<td>${renderStockoutTime(material.stockout_days, material.stock_available)}</td>`
+                            : ""
+                    }
+                    ${
+                        includeStockout && baseId !== null
+                            ? `
+                                <td>
+                                    <button
+                                        type="button"
+                                        class="create-order-button"
+                                        data-base-id="${baseId}"
+                                        data-material-id="${material.id}"
+                                        data-order-type="production"
+                                        aria-label="Create delivery order for ${escapeHtml(material.name)} to this base"
+                                    >
+                                        Create Order
+                                    </button>
+                                </td>
+                            `
                             : ""
                     }
                 </tr>
             `
         ).join("")
-        : `<tr><td class="empty-production" colspan="${includeStockout ? 3 : 2}">None</td></tr>`;
+        : `<tr><td class="empty-production" colspan="${includeStockout ? (baseId !== null ? 4 : 3) : 2}">None</td></tr>`;
 
     return `
         <section class="production-category" aria-label="${title}">
@@ -1027,6 +1048,7 @@ function renderProductionCategory(
                             <th scope="col">Material</th>
                             <th scope="col">${rateLabel}</th>
                             ${includeStockout ? `<th scope="col">Time to stockout</th>` : ""}
+                            ${includeStockout && baseId !== null ? "<th scope=\"col\">Action</th>" : ""}
                         </tr>
                     </thead>
                     <tbody>${rows}</tbody>
@@ -1097,7 +1119,7 @@ function renderSupplyTable(materials, baseId = null) {
                                                 : ""
                                         }
                                     </td>
-                                    <td>${formatTimeToStockout(material.stockout_days, material.stock_available)}</td>
+                                    <td>${renderStockoutTime(material.stockout_days, material.stock_available)}</td>
                                     <td>
                                         ${
                                             material.stock_available
@@ -1172,6 +1194,25 @@ function formatTimeToStockout(days, stockAvailable) {
     }
 
     return `${Math.max(1, Math.floor(number * 24 * 60))} min`;
+}
+
+
+function isStockoutWithinFourDays(days, stockAvailable) {
+    if (!stockAvailable || days === null || days === undefined) {
+        return false;
+    }
+
+    const number = Number(days);
+    return Number.isFinite(number) && number >= 0 && number < 4;
+}
+
+
+function renderStockoutTime(days, stockAvailable) {
+    const warningClass = isStockoutWithinFourDays(days, stockAvailable)
+        ? "stockout-warning"
+        : "";
+
+    return `<span class="${warningClass}">${formatTimeToStockout(days, stockAvailable)}</span>`;
 }
 
 

@@ -146,6 +146,7 @@ def delivery_order():
     api_key = str(payload.get("api_key", "")).strip()
     base_id = payload.get("base_id")
     material_id = payload.get("material_id")
+    order_type = payload.get("order_type", "maintenance")
 
     if not api_key:
         return jsonify({
@@ -157,6 +158,7 @@ def delivery_order():
         or isinstance(base_id, bool)
         or not isinstance(material_id, int)
         or isinstance(material_id, bool)
+        or order_type not in ("maintenance", "production")
     ):
         return jsonify({
             "error": "A valid base and resource are required."
@@ -179,11 +181,14 @@ def delivery_order():
             "error": "The selected base is no longer available."
         }), 404
 
+    if order_type == "production":
+        destination_production = destination.get("production", {})
+        needed_materials = destination_production.get("feedstock", [])
+    else:
+        needed_materials = destination["materials"]
+
     needed = next(
-        (
-            material for material in destination["materials"]
-            if material["id"] == material_id
-        ),
+        (material for material in needed_materials if material["id"] == material_id),
         None,
     )
     if needed is None:
@@ -203,18 +208,25 @@ def delivery_order():
 
     quantity = max(0, needed["consumption"] * 4 - needed["stock"])
     if quantity <= 0:
-        return jsonify({
-            "error": "The selected base already has enough stock for four days."
-        }), 409
+        quantity = needed["consumption"] * 4
 
     suppliers = []
     for base in summary["bases"]:
         if base["id"] == destination["id"]:
             continue
 
+        if order_type == "production":
+            production = base.get("production", {})
+            available_materials = production.get(
+                "materials",
+                production.get("outputs", []),
+            )
+        else:
+            available_materials = base["materials"]
+
         material = next(
             (
-                item for item in base["materials"]
+                item for item in available_materials
                 if item["id"] == material_id
             ),
             None,
@@ -228,7 +240,7 @@ def delivery_order():
 
     if not suppliers:
         return jsonify({
-            "error": "No other net-producing base is available for this resource."
+            "error": "No other base is producing this resource."
         }), 409
 
     stock_source, stock_material = max(

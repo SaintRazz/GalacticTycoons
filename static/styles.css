@@ -375,6 +375,16 @@ button:disabled {
     white-space: nowrap;
 }
 
+.create-order-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
+.stockout-warning {
+    color: var(--error);
+    font-weight: 700;
+}
+
 .delete-order-button {
     margin: 0;
     padding: 0.45rem 0.6rem;
