@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Galactic Tycoons | Market and Base Supply</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='10') }}">
-    <script src="{{ url_for('static', filename='script.js', v='10') }}" defer></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='11') }}">
+    <script src="{{ url_for('static', filename='script.js', v='11') }}" defer></script>
 </head>
 <body>
     <main class="container">
@@ -48,6 +48,7 @@
                 API key saved in memory for this page session.
                 <button type="button" id="change-api-key-button">Change API key</button>
             </p>
+            <p id="api-usage-status" class="api-usage-status" aria-live="polite" hidden></p>
 
             <section id="market-panel" class="tool-panel" aria-labelledby="market-heading">
                 <h2 id="market-heading">Market price lookup</h2>

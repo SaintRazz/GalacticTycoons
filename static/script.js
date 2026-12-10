@@ -7,6 +7,7 @@ const baseSubmitButton = document.querySelector("#base-submit-button");
 const refreshPriceButton = document.querySelector("#refresh-price-button");
 const refreshSupplyButton = document.querySelector("#refresh-supply-button");
 const sessionKeyStatus = document.querySelector("#session-key-status");
+const apiUsageStatus = document.querySelector("#api-usage-status");
 const changeApiKeyButton = document.querySelector("#change-api-key-button");
 const marketKeyEntry = document.querySelector("#market-key-entry");
 const baseKeyEntry = document.querySelector("#base-key-entry");
@@ -82,6 +83,8 @@ let currentQuery = null;
 let marketHasResult = false;
 let supplyHasResult = false;
 let deliveryOrders = [];
+let apiPointsUsedThisSession = 0;
+let apiPointsTotalKnown = true;
 
 
 function updateApiKeyUi() {
@@ -89,6 +92,33 @@ function updateApiKeyUi() {
     marketKeyEntry.hidden = hasKey;
     baseKeyEntry.hidden = hasKey;
     sessionKeyStatus.hidden = !hasKey;
+}
+
+
+function updateApiUsage(data) {
+    const usage = data && data.api_usage;
+    if (!usage) {
+        return;
+    }
+
+    if (Number.isInteger(usage.points_used) && usage.points_used >= 0) {
+        apiPointsUsedThisSession += usage.points_used;
+    } else {
+        apiPointsTotalKnown = false;
+    }
+
+    const remaining = Number.isInteger(usage.remaining_points)
+        ? `${usage.remaining_points} points remaining`
+        : "balance unavailable";
+    const queryUsage = Number.isInteger(usage.points_used)
+        ? `This query used ${usage.points_used} API points.`
+        : "This query's point cost is unavailable.";
+
+    apiUsageStatus.textContent =
+        `${queryUsage} `
+        + `Page session total${apiPointsTotalKnown ? "" : " (known minimum)"}: ${apiPointsUsedThisSession} points. `
+        + `Last reported balance (500-point, 10-minute limit): ${remaining}.`;
+    apiUsageStatus.hidden = false;
 }
 
 
@@ -111,6 +141,9 @@ function getSessionApiKey(input) {
 
 changeApiKeyButton.addEventListener("click", () => {
     sessionApiKey = "";
+    apiPointsUsedThisSession = 0;
+    apiPointsTotalKnown = true;
+    apiUsageStatus.hidden = true;
     updateApiKeyUi();
     document.querySelector(
         marketPanel.hidden ? "#base-api-key" : "#api-key"
@@ -236,6 +269,7 @@ async function loadBaseSupply() {
         });
 
         const data = await response.json();
+        updateApiUsage(data);
 
         if (!response.ok) {
             throw new Error(
@@ -291,6 +325,7 @@ supplyOutput.addEventListener("click", async (event) => {
             }),
         });
         const data = await response.json();
+        updateApiUsage(data);
 
         if (!response.ok) {
             throw new Error(data.error || "The delivery order could not be created.");
@@ -375,6 +410,7 @@ async function continueAnalysis() {
         });
 
         const data = await response.json();
+        updateApiUsage(data);
 
         if (!response.ok) {
             throw new Error(

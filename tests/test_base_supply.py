@@ -1,9 +1,12 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from api_client import (
+    API_URL,
     ApiClientError,
     _build_base_supply_summary,
+    _get_json,
+    capture_api_usage,
     get_base_supply_summary,
 )
 from app import app
@@ -458,6 +461,34 @@ class BaseSupplySummaryTests(unittest.TestCase):
         self.assertEqual(invalid_body.status_code, 400)
         self.assertEqual(missing_key.status_code, 400)
 
+    def test_api_usage_reports_point_cost_and_rate_limit_headers(self):
+        response = Mock()
+        response.ok = True
+        response.headers = {
+            "Rate-Remaining": "488",
+            "Rate-Reset": "240",
+        }
+        response.json.return_value = {}
+
+        with patch("api_client.requests.get", return_value=response):
+            with capture_api_usage() as usage:
+                _get_json(API_URL, "temporary-test-key")
+                _get_json(
+                    "https://api.g2.galactictycoons.com/public/company",
+                    "temporary-test-key",
+                )
+
+        self.assertEqual(
+            usage.response_payload(),
+            {
+                "api_usage": {
+                    "points_used": 12,
+                    "remaining_points": 488,
+                    "reset_seconds": 240,
+                },
+            },
+        )
+
     def test_base_supply_tab_is_available_on_the_home_page(self):
         response = app.test_client().get("/")
 
@@ -492,12 +523,17 @@ class BaseSupplySummaryTests(unittest.TestCase):
                     "materials": [],
                     "bases": [],
                 },
+                "api_usage": {
+                    "points_used": None,
+                    "remaining_points": None,
+                    "reset_seconds": None,
+                },
             },
         )
         get_summary.assert_called_once_with("temporary-test-key")
 
     @patch("app.get_base_supply_summary")
-    def test_delivery_order_uses_source_with_greatest_days_supply(
+    def test_delivery_order_uses_highest_stock_with_eight_days_supply(
         self,
         get_summary,
     ):
@@ -537,9 +573,22 @@ class BaseSupplySummaryTests(unittest.TestCase):
                         "id": 16,
                         "name": "Drinking Water",
                         "net": 3,
-                        "consumption": 10,
-                        "stock": 95,
-                        "warehouse_stock": 75,
+                        "consumption": 9,
+                        "stock": 92,
+                        "warehouse_stock": 72,
+                        "stock_available": True,
+                    }],
+                },
+                {
+                    "id": 104,
+                    "name": "East",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": 5,
+                        "consumption": 13,
+                        "stock": 100,
+                        "warehouse_stock": 100,
                         "stock_available": True,
                     }],
                 },
@@ -562,11 +611,74 @@ class BaseSupplySummaryTests(unittest.TestCase):
                 "destination_base": "North",
                 "resource": "Drinking Water",
                 "quantity": 12,
-                "source_base": "South",
-                "source_stock": 30,
+                "source_base": "West",
+                "source_stock": 72,
             },
         )
         get_summary.assert_called_once_with("temporary-test-key")
+
+    @patch("app.get_base_supply_summary")
+    def test_delivery_order_prefers_eight_day_supply_hub(
+        self,
+        get_summary,
+    ):
+        get_summary.return_value = {
+            "bases": [
+                {
+                    "id": 101,
+                    "name": "North",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": -2,
+                        "consumption": 5,
+                        "stock": 8,
+                        "warehouse_stock": 8,
+                        "stock_available": True,
+                    }],
+                },
+                {
+                    "id": 102,
+                    "name": "South",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": -1,
+                        "consumption": 2,
+                        "stock": 120,
+                        "warehouse_stock": 120,
+                        "stock_available": True,
+                    }],
+                },
+                {
+                    "id": 103,
+                    "name": "West",
+                    "materials": [{
+                        "id": 16,
+                        "name": "Drinking Water",
+                        "net": 2,
+                        "consumption": 2,
+                        "stock": 100,
+                        "warehouse_stock": 100,
+                        "stock_available": True,
+                    }],
+                },
+            ],
+        }
+
+        response = app.test_client().post(
+            "/api/delivery-order",
+            json={
+                "api_key": "temporary-test-key",
+                "base_id": 101,
+                "material_id": 16,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        order = response.get_json()["order"]
+        self.assertEqual(order["source_base"], "South")
+        self.assertEqual(order["source_stock"], 120)
 
     @patch("app.get_base_supply_summary")
     def test_delivery_order_is_created_when_target_has_over_four_days_stock(
@@ -645,7 +757,7 @@ class BaseSupplySummaryTests(unittest.TestCase):
             )
 
     @patch("app.get_base_supply_summary")
-    def test_delivery_order_falls_back_to_greatest_net_producer_below_four_days(
+    def test_delivery_order_falls_back_to_highest_stock_net_producer(
         self,
         get_summary,
     ):
@@ -705,8 +817,8 @@ class BaseSupplySummaryTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         order = response.get_json()["order"]
-        self.assertEqual(order["source_base"], "South")
-        self.assertEqual(order["source_stock"], 30)
+        self.assertEqual(order["source_base"], "West")
+        self.assertEqual(order["source_stock"], 75)
 
     @patch("app.get_base_supply_summary")
     def test_production_delivery_order_uses_feedstock_and_output_rates(

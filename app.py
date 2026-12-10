@@ -4,6 +4,7 @@ from api_client import (
     ApiClientError,
     CommodityNotFoundError,
     RecipeChoiceRequired,
+    capture_api_usage,
     get_base_supply_summary,
     get_commodity_price,
 )
@@ -66,41 +67,41 @@ def price_lookup():
             "error": "Recipe choices must be supplied as a JSON object."
         }), 400
 
-    try:
-        result = get_commodity_price(
-            commodity,
-            api_key,
-            desired_quantity,
-            recipe_choices=recipe_choices,
-        )
+    with capture_api_usage() as usage:
+        try:
+            result = get_commodity_price(
+                commodity,
+                api_key,
+                desired_quantity,
+                recipe_choices=recipe_choices,
+            )
 
-    except RecipeChoiceRequired as choice:
-        # This is not really an error.
-        #
-        # The production engine has reached a material that has
-        # multiple possible recipes and needs the user to select one
-        # before analysis can continue.
-        return jsonify({
-            "status": "choice_required",
-            "material_id": choice.material_id,
-            "material_name": choice.material_name,
-            "recipes": choice.options,
-        }), 200
+        except RecipeChoiceRequired as choice:
+            return jsonify({
+                "status": "choice_required",
+                "material_id": choice.material_id,
+                "material_name": choice.material_name,
+                "recipes": choice.options,
+                **usage.response_payload(),
+            }), 200
 
-    except CommodityNotFoundError:
-        return jsonify({
-            "error": f'No matching commodity found for "{commodity}".'
-        }), 404
+        except CommodityNotFoundError:
+            return jsonify({
+                "error": f'No matching commodity found for "{commodity}".',
+                **usage.response_payload(),
+            }), 404
 
-    except ApiClientError as error:
-        return jsonify({
-            "error": str(error)
-        }), error.status_code
+        except ApiClientError as error:
+            return jsonify({
+                "error": str(error),
+                **usage.response_payload(),
+            }), error.status_code
 
     # Normal completed analysis.
     return jsonify({
         "status": "complete",
         "result": result,
+        **usage.response_payload(),
     })
 
 
@@ -120,17 +121,20 @@ def base_supply_lookup():
             "error": "Enter your Limited-access Galactic Tycoons API key."
         }), 400
 
-    try:
-        summary = get_base_supply_summary(api_key)
+    with capture_api_usage() as usage:
+        try:
+            summary = get_base_supply_summary(api_key)
 
-    except ApiClientError as error:
-        return jsonify({
-            "error": str(error)
-        }), error.status_code
+        except ApiClientError as error:
+            return jsonify({
+                "error": str(error),
+                **usage.response_payload(),
+            }), error.status_code
 
     return jsonify({
         "status": "complete",
         "summary": summary,
+        **usage.response_payload(),
     })
 
 
@@ -164,13 +168,15 @@ def delivery_order():
             "error": "A valid base and resource are required."
         }), 400
 
-    try:
-        summary = get_base_supply_summary(api_key)
+    with capture_api_usage() as usage:
+        try:
+            summary = get_base_supply_summary(api_key)
 
-    except ApiClientError as error:
-        return jsonify({
-            "error": str(error)
-        }), error.status_code
+        except ApiClientError as error:
+            return jsonify({
+                "error": str(error),
+                **usage.response_payload(),
+            }), error.status_code
 
     destination = next(
         (base for base in summary["bases"] if base["id"] == base_id),
@@ -178,7 +184,8 @@ def delivery_order():
     )
     if destination is None:
         return jsonify({
-            "error": "The selected base is no longer available."
+            "error": "The selected base is no longer available.",
+            **usage.response_payload(),
         }), 404
 
     if order_type == "production":
@@ -193,23 +200,27 @@ def delivery_order():
     )
     if needed is None:
         return jsonify({
-            "error": "The selected resource is no longer available."
+            "error": "The selected resource is no longer available.",
+            **usage.response_payload(),
         }), 404
 
     if not needed["stock_available"]:
         return jsonify({
-            "error": "Warehouse stock is unavailable for the selected base."
+            "error": "Warehouse stock is unavailable for the selected base.",
+            **usage.response_payload(),
         }), 409
 
     if needed["net"] >= 0 or needed["consumption"] <= 0:
         return jsonify({
-            "error": "The selected base is no longer a net consumer of this resource."
+            "error": "The selected base is no longer a net consumer of this resource.",
+            **usage.response_payload(),
         }), 409
 
     quantity = max(0, needed["consumption"] * 4 - needed["stock"])
     if quantity <= 0:
         quantity = needed["consumption"] * 4
 
+    sources = []
     suppliers = []
     for base in summary["bases"]:
         if base["id"] == destination["id"]:
@@ -234,32 +245,35 @@ def delivery_order():
         if (
             material is not None
             and material["stock_available"]
-            and material["net"] > 0
         ):
-            suppliers.append((base, material))
+            sources.append((base, material))
+            if material["net"] > 0:
+                suppliers.append((base, material))
 
-    if not suppliers:
+    if not sources:
         return jsonify({
-            "error": "No other base is producing this resource."
+            "error": "No other base is producing this resource.",
+            **usage.response_payload(),
         }), 409
 
-    stock_source, stock_material = max(
-        suppliers,
-        key=lambda item: (
-            item[1]["warehouse_stock"] / item[1]["consumption"]
-            if item[1]["consumption"] > 0
-            else 0
-        ),
-    )
-    stock_days_supply = (
-        stock_material["warehouse_stock"] / stock_material["consumption"]
-        if stock_material["consumption"] > 0
-        else 0
-    )
-    source, source_material = (
-        (stock_source, stock_material)
-        if stock_days_supply >= 4
-        else max(suppliers, key=lambda item: item[1]["net"])
+    sources_with_eight_days_supply = [
+        item
+        for item in sources
+        if (
+            item[1]["consumption"] > 0
+            and item[1]["warehouse_stock"] / item[1]["consumption"] >= 8
+        )
+    ]
+    source_pool = sources_with_eight_days_supply or suppliers
+    if not source_pool:
+        return jsonify({
+            "error": "No other base is producing this resource.",
+            **usage.response_payload(),
+        }), 409
+
+    source, source_material = max(
+        source_pool,
+        key=lambda item: item[1]["warehouse_stock"],
     )
 
     return jsonify({
@@ -271,6 +285,7 @@ def delivery_order():
             "source_base": source["name"],
             "source_stock": source_material["warehouse_stock"],
         },
+        **usage.response_payload(),
     })
 
 

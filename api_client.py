@@ -1,4 +1,8 @@
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
+from urllib.parse import urlsplit
+
 import requests
 
 
@@ -7,6 +11,76 @@ GAME_DATA_URL = "https://api.g2.galactictycoons.com/gamedata.json"
 COMPANY_API_URL = "https://api.g2.galactictycoons.com/public/company"
 REQUEST_TIMEOUT_SECONDS = 15
 SUPPLY_MATERIAL_IDS = (12, 16, 17, 44, 10, 130)
+API_POINT_COSTS = {
+    "/public/exchange/mat-prices": 5,
+    "/public/company": 7,
+    "/public/company/bases": 20,
+    "/public/company/warehouses": 8,
+    # Game data is a static document, not a costed Swagger endpoint.
+    "/gamedata.json": 0,
+}
+
+_active_api_usage = ContextVar("active_api_usage", default=None)
+
+
+class ApiUsage:
+    """Collect point usage and rate-limit headers for one app query."""
+
+    def __init__(self):
+        self.points_used = 0
+        self.points_known = True
+        self.remaining_points = None
+        self.reset_seconds = None
+        self.response_count = 0
+
+    def record_response(self, url, response):
+        self.response_count += 1
+        point_cost = API_POINT_COSTS.get(urlsplit(url).path)
+        if point_cost is None:
+            self.points_known = False
+        elif response.ok:
+            self.points_used += point_cost
+
+        self.remaining_points = self._integer_header(
+            response,
+            "Rate-Remaining",
+        )
+        self.reset_seconds = self._integer_header(
+            response,
+            "Rate-Reset",
+        )
+
+    @staticmethod
+    def _integer_header(response, name):
+        try:
+            return int(response.headers.get(name))
+        except (AttributeError, TypeError, ValueError):
+            return None
+
+    def response_payload(self):
+        return {
+            "api_usage": {
+                "points_used": (
+                    self.points_used
+                    if self.points_known and self.response_count
+                    else None
+                ),
+                "remaining_points": self.remaining_points,
+                "reset_seconds": self.reset_seconds,
+            },
+        }
+
+
+@contextmanager
+def capture_api_usage():
+    """Capture usage from API requests made within the current query."""
+
+    usage = ApiUsage()
+    token = _active_api_usage.set(usage)
+    try:
+        yield usage
+    finally:
+        _active_api_usage.reset(token)
 
 
 class ApiClientError(Exception):
@@ -1186,6 +1260,10 @@ def _get_json(url, api_key):
         raise ApiClientError(
             "Could not connect to the Galactic Tycoons API."
         ) from error
+
+    usage = _active_api_usage.get()
+    if usage is not None:
+        usage.record_response(url, response)
 
     if not response.ok:
 

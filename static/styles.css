@@ -157,6 +157,12 @@ button:disabled {
     font: 0.82rem/1.4 Arial, sans-serif;
 }
 
+.api-usage-status {
+    margin: -0.5rem 0 1.5rem;
+    color: var(--muted);
+    font: 0.82rem/1.4 Arial, sans-serif;
+}
+
 .session-key-status:not([hidden]) {
     display: flex;
 }
