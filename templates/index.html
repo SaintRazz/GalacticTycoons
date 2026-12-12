@@ -11,25 +11,25 @@
     <main class="container">
         <section class="panel" aria-labelledby="page-title">
             <p class="eyebrow">Galactic Tycoons</p>
-            <h1 id="page-title">Market price lookup</h1>
-            <p class="intro" id="page-intro">Check the live exchange price for a material or product.</p>
+            <h1 id="page-title">Base supply overview</h1>
+            <p class="intro" id="page-intro">Review maintenance resources needed for base operations and feedstock and outputs from current production queues.</p>
 
             <nav class="tool-tabs" aria-label="App options">
                 <button
                     type="button"
                     id="market-tab"
-                    class="tool-tab active"
+                    class="tool-tab"
                     aria-controls="market-panel"
-                    aria-pressed="true"
+                    aria-pressed="false"
                 >
                     Market lookup
                 </button>
                 <button
                     type="button"
                     id="base-tab"
-                    class="tool-tab"
+                    class="tool-tab active"
                     aria-controls="base-panel"
-                    aria-pressed="false"
+                    aria-pressed="true"
                 >
                     Base supply
                 </button>
@@ -50,7 +50,7 @@
             </p>
             <p id="api-usage-status" class="api-usage-status" aria-live="polite" hidden></p>
 
-            <section id="market-panel" class="tool-panel" aria-labelledby="market-heading">
+            <section id="market-panel" class="tool-panel" aria-labelledby="market-heading" hidden>
                 <h2 id="market-heading">Market price lookup</h2>
                 <form id="price-form">
                     <label for="commodity">Commodity or Product</label>
@@ -78,7 +78,7 @@
                 <div id="output" class="output" aria-live="polite" hidden></div>
             </section>
 
-            <section id="base-panel" class="tool-panel" aria-labelledby="base-heading" hidden>
+            <section id="base-panel" class="tool-panel" aria-labelledby="base-heading">
                 <h2 id="base-heading">Base supply overview</h2>
                 <p class="intro panel-intro">
                     Review maintenance resources needed for base operations and feedstock and outputs

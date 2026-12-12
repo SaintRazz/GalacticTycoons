@@ -489,10 +489,32 @@ class BaseSupplySummaryTests(unittest.TestCase):
             },
         )
 
-    def test_base_supply_tab_is_available_on_the_home_page(self):
+    def test_base_supply_tab_is_default_on_the_home_page(self):
         response = app.test_client().get("/")
 
         self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            b'id="base-tab"\n                    class="tool-tab active"\n'
+            b'                    aria-controls="base-panel"\n'
+            b'                    aria-pressed="true"',
+            response.data,
+        )
+        self.assertIn(
+            b'id="market-tab"\n                    class="tool-tab"\n'
+            b'                    aria-controls="market-panel"\n'
+            b'                    aria-pressed="false"',
+            response.data,
+        )
+        self.assertIn(
+            b'id="market-panel" class="tool-panel" '
+            b'aria-labelledby="market-heading" hidden',
+            response.data,
+        )
+        self.assertIn(
+            b'id="base-panel" class="tool-panel" '
+            b'aria-labelledby="base-heading">',
+            response.data,
+        )
         self.assertIn(b'id="base-tab"', response.data)
         self.assertIn(b'id="base-form"', response.data)
         self.assertIn(b'id="deliveries-tab"', response.data)
